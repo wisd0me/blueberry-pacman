@@ -1,0 +1,117 @@
+export const TILE = 18;
+export const COLS = 28;
+export const ROWS = 31;
+
+/** Tile semantics encoded as single characters in the maze layout strings. */
+export const enum Tile {
+  Empty = ' ',
+  Wall = '#',
+  Blueberry = '.',
+  SuperBlueberry = 'o',
+  Gate = '-',
+  Tunnel = 'T',
+}
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export type Direction = 'up' | 'down' | 'left' | 'right' | 'none';
+
+export const DIR_VECTORS: Record<Direction, Vec2> = {
+  up: { x: 0, y: -1 },
+  down: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  none: { x: 0, y: 0 },
+};
+
+export const OPPOSITE: Record<Direction, Direction> = {
+  up: 'down',
+  down: 'up',
+  left: 'right',
+  right: 'left',
+  none: 'none',
+};
+
+export type GhostName = 'blinky' | 'pinky' | 'inky' | 'clyde';
+
+export type GhostMode = 'house' | 'leaving' | 'scatter' | 'chase' | 'frightened' | 'eaten';
+
+export type GameState =
+  | 'ready'
+  | 'playing'
+  | 'paused'
+  | 'dying'
+  | 'levelComplete'
+  | 'gameOver'
+  | 'win';
+
+export interface Entity {
+  /** Position in pixels (center of entity). */
+  x: number;
+  y: number;
+  dir: Direction;
+  speed: number;
+}
+
+export interface Pacman extends Entity {
+  mouthAngle: number;
+  mouthOpen: boolean;
+  inputQueue: Direction[];
+}
+
+export interface Ghost extends Entity {
+  name: GhostName;
+  mode: GhostMode;
+  /** Ticks remaining before frightened mode ends (shared timer mirrored here for blinking logic). */
+  frightTimer: number;
+  houseTimer: number;
+  scatterTarget: Vec2;
+  reversePending: boolean;
+  wigglePhase: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+}
+
+export interface ScorePopup {
+  x: number;
+  y: number;
+  value: number;
+  life: number;
+}
+
+export interface HudData {
+  score: number;
+  highScore: number;
+  lives: number;
+  level: number;
+}
+
+export function tileCenter(col: number, row: number): Vec2 {
+  return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
+}
+
+export function pixelToCol(x: number): number {
+  return Math.floor(x / TILE);
+}
+
+export function pixelToRow(y: number): number {
+  return Math.floor(y / TILE);
+}
+
+export function wrapCol(col: number): number {
+  if (col < 0) return COLS - 1;
+  if (col >= COLS) return 0;
+  return col;
+}

@@ -1,0 +1,434 @@
+import {
+  Direction,
+  GameState,
+  Ghost,
+  Pacman,
+  Particle,
+  ROWS,
+  ScorePopup,
+  TILE,
+  pixelToCol,
+  pixelToRow,
+} from './types.ts';
+import { Maze } from './maze.ts';
+import { AudioEngine } from './audio.ts';
+import { GhostAI } from './ghostAI.ts';
+import {
+  createGhost,
+  createPacman,
+  entitiesCollide,
+  queueInput,
+  stepGhost,
+  stepPacman,
+} from './entities.ts';
+import { drawFrame, HUD_H } from './renderer.ts';
+
+const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
+const MAX_LEVEL = 8;
+const DEATH_DURATION = 1.6;
+const READY_DURATION = 2;
+const LEVEL_COMPLETE_DURATION = 2.2;
+
+const HOUSE_RELEASE: Record<string, number> = {
+  blinky: 0,
+  pinky: 1,
+  inky: 4,
+  clyde: 7,
+};
+
+export interface GameUiCallbacks {
+  onStateChange: (state: GameState) => void;
+  onMuteChange: (muted: boolean) => void;
+}
+
+export class Game {
+  private ctx: CanvasRenderingContext2D;
+  private audio: AudioEngine;
+  private ui: GameUiCallbacks;
+
+  private maze = new Maze();
+  private ai = new GhostAI();
+  private pac: Pacman = createPacman();
+  private ghosts: Ghost[] = [];
+  private particles: Particle[] = [];
+  private popups: ScorePopup[] = [];
+
+  state: GameState = 'ready';
+  private score = 0;
+  private highScore = 0;
+  private lives = 3;
+  private level = 1;
+
+  private totalPellets = 1;
+  private ghostCombo = 0;
+  private readyTimer = READY_DURATION;
+  private deathTimer = 0;
+  private levelTimer = 0;
+  private sirenTimer = 0;
+  private time = 0;
+  private levelFlash = false;
+
+  constructor(canvas: HTMLCanvasElement, audio: AudioEngine, ui: GameUiCallbacks) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    this.ctx = ctx;
+    this.audio = audio;
+    this.ui = ui;
+    this.highScore = this.loadHighScore();
+    this.startGame();
+    window.addEventListener('keydown', this.onKeyDown);
+  }
+
+  private loadHighScore(): number {
+    try {
+      return Number(localStorage.getItem(HIGH_SCORE_KEY)) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private saveHighScore(): void {
+    try {
+      localStorage.setItem(HIGH_SCORE_KEY, String(this.highScore));
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  private setState(s: GameState): void {
+    this.state = s;
+    this.ui.onStateChange(s);
+  }
+
+  startGame(): void {
+    this.score = 0;
+    this.lives = 3;
+    this.level = 1;
+    this.particles = [];
+    this.popups = [];
+    this.maze.reset();
+    this.totalPellets = this.maze.remaining;
+    this.resetPositions();
+  }
+
+  requestRestart(): void {
+    if (this.state === 'gameOver' || this.state === 'win') {
+      this.startGame();
+    }
+  }
+
+  private resetPositions(): void {
+    this.ai.reset(this.level);
+    this.pac = createPacman(this.level);
+    this.ghosts = (['blinky', 'pinky', 'inky', 'clyde'] as const).map((name) => {
+      const g = createGhost(name, name === 'blinky' ? this.ai.globalMode : 'house');
+      g.houseTimer = Math.max(0, HOUSE_RELEASE[name] - (this.level - 1) * 0.6);
+      return g;
+    });
+    this.ghostCombo = 0;
+    this.readyTimer = READY_DURATION;
+    this.setState('ready');
+  }
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    this.audio.unlock();
+    const key = e.key.toLowerCase();
+    const dirMap: Record<string, Direction> = {
+      arrowup: 'up', w: 'up',
+      arrowdown: 'down', s: 'down',
+      arrowleft: 'left', a: 'left',
+      arrowright: 'right', d: 'right',
+    };
+    if (dirMap[key]) {
+      e.preventDefault();
+      if (this.state === 'playing') queueInput(this.pac, dirMap[key]);
+      return;
+    }
+    if (key === 'p') {
+      if (this.state === 'playing') {
+        this.setState('paused');
+        this.audio.stopSiren();
+      } else if (this.state === 'paused') {
+        this.setState('playing');
+        this.startSiren();
+      }
+      return;
+    }
+    if (key === 'm') {
+      this.ui.onMuteChange(this.audio.toggleMute());
+      return;
+    }
+    if (key === 'enter' || key === ' ') {
+      this.requestRestart();
+    }
+  };
+
+  toggleMute(): void {
+    this.audio.unlock();
+    this.ui.onMuteChange(this.audio.toggleMute());
+  }
+
+  private startSiren(): void {
+    this.audio.startSiren(this.sirenIntensity());
+  }
+
+  private sirenIntensity(): number {
+    const eatenRatio = 1 - this.maze.remaining / this.totalPellets;
+    return Math.min(1, 0.25 + eatenRatio * 0.75);
+  }
+
+  frame(dt: number): void {
+    this.time += dt;
+    this.update(dt);
+    this.render();
+  }
+
+  private update(dt: number): void {
+    switch (this.state) {
+      case 'ready':
+        this.readyTimer -= dt;
+        if (this.readyTimer <= 0) {
+          this.setState('playing');
+          this.startSiren();
+        }
+        break;
+      case 'playing':
+        this.updatePlaying(dt);
+        break;
+      case 'dying':
+        this.deathTimer += dt;
+        if (this.deathTimer >= DEATH_DURATION) {
+          if (this.lives <= 0) {
+            this.audio.gameOver();
+            this.saveHighScore();
+            this.setState('gameOver');
+          } else {
+            this.resetPositions();
+          }
+        }
+        break;
+      case 'levelComplete':
+        this.levelTimer -= dt;
+        this.levelFlash = true;
+        if (this.levelTimer <= 0) {
+          this.levelFlash = false;
+          this.level++;
+          if (this.level > MAX_LEVEL) {
+            this.saveHighScore();
+            this.setState('win');
+          } else {
+            this.maze.reset();
+            this.totalPellets = this.maze.remaining;
+            this.resetPositions();
+          }
+        }
+        break;
+      default:
+        break;
+    }
+    this.updateParticles(dt);
+    this.updatePopups(dt);
+  }
+
+  private updatePlaying(dt: number): void {
+    const modeSwitched = this.ai.update(dt);
+    if (modeSwitched) {
+      for (const g of this.ghosts) {
+        if (g.mode === 'scatter' || g.mode === 'chase') {
+          g.reversePending = true;
+          g.mode = this.ai.globalMode;
+        }
+      }
+    }
+
+    // Siren intensity follows progress
+    this.sirenTimer -= dt;
+    if (this.sirenTimer <= 0) {
+      this.sirenTimer = 0.5;
+      this.audio.setSirenIntensity(this.sirenIntensity());
+    }
+
+    stepPacman(this.pac, this.maze, dt);
+    this.handlePellets();
+
+    const blinky = this.ghosts[0];
+    for (const g of this.ghosts) {
+      this.updateGhost(g, dt, blinky);
+    }
+    this.handleCollisions();
+  }
+
+  private handlePellets(): void {
+    const col = pixelToCol(this.pac.x);
+    const row = pixelToRow(this.pac.y);
+    const eaten = this.maze.eatPellet(col, row);
+    if (!eaten) return;
+
+    const cx = col * TILE + TILE / 2;
+    const cy = row * TILE + TILE / 2;
+    this.spawnJuice(cx, cy, eaten === 'super' ? 14 : 7);
+
+    if (eaten === 'normal') {
+      this.score += 10;
+      this.audio.eatBlueberry();
+    } else {
+      this.score += 50;
+      this.audio.eatSuper();
+      this.ai.startFrightened();
+      this.ghostCombo = 0;
+      for (const g of this.ghosts) {
+        if (g.mode === 'scatter' || g.mode === 'chase') {
+          g.mode = 'frightened';
+          g.reversePending = true;
+        }
+      }
+    }
+    this.highScore = Math.max(this.highScore, this.score);
+
+    if (this.maze.remaining <= 0) {
+      this.audio.stopSiren();
+      this.audio.win();
+      this.levelTimer = LEVEL_COMPLETE_DURATION;
+      this.setState('levelComplete');
+    }
+  }
+
+  private updateGhost(g: Ghost, dt: number, blinky: Ghost): void {
+    if (g.mode === 'house') {
+      g.houseTimer -= dt;
+      const baseY = 15 * TILE + TILE / 2;
+      g.y = baseY + Math.sin(this.time * 3.2 + g.wigglePhase) * 3.2;
+      g.wigglePhase += dt * 2;
+      if (g.houseTimer <= 0) {
+        g.mode = 'leaving';
+      }
+      return;
+    }
+
+    if (g.mode === 'leaving') {
+      const targetX = 13 * TILE + TILE / 2;
+      const exitY = 11 * TILE + TILE / 2;
+      const speed = 80;
+      if (Math.abs(g.x - targetX) > 1) {
+        g.x += Math.sign(targetX - g.x) * Math.min(speed * dt, Math.abs(g.x - targetX));
+        g.dir = g.x < targetX ? 'right' : 'left';
+      } else {
+        g.x = targetX;
+        g.y -= Math.min(speed * dt, g.y - exitY);
+        g.dir = 'up';
+        if (g.y <= exitY + 0.5) {
+          g.y = exitY;
+          g.mode = this.ai.frightened ? 'frightened' : this.ai.globalMode;
+          g.dir = Math.random() < 0.5 ? 'left' : 'right';
+        }
+      }
+      return;
+    }
+
+    // Frightened expiry
+    if (g.mode === 'frightened' && !this.ai.frightened) {
+      g.mode = this.ai.globalMode;
+    }
+
+    g.speed =
+      g.mode === 'eaten' ? 240 :
+      g.mode === 'frightened' ? 62 :
+      Math.min(104, 84 + this.level * 3);
+
+    stepGhost(g, this.maze, dt, g.mode === 'eaten', (col, row) =>
+      this.ai.decide(g, this.maze, this.pac, blinky, col, row),
+    );
+
+    // Eaten eyes reached the house -> revive
+    if (g.mode === 'eaten' && pixelToCol(g.x) === 13 && pixelToRow(g.y) === 15) {
+      g.mode = 'leaving';
+    }
+  }
+
+  private handleCollisions(): void {
+    for (const g of this.ghosts) {
+      if (g.mode === 'eaten' || g.mode === 'house' || g.mode === 'leaving') continue;
+      if (!entitiesCollide(this.pac, g, TILE * 0.72)) continue;
+
+      if (g.mode === 'frightened') {
+        const value = 200 * Math.pow(2, this.ghostCombo);
+        this.ghostCombo = Math.min(3, this.ghostCombo + 1);
+        this.score += value;
+        this.highScore = Math.max(this.highScore, this.score);
+        this.popups.push({ x: g.x, y: g.y, value, life: 1 });
+        this.spawnJuice(g.x, g.y, 12);
+        this.audio.eatGhost();
+        g.mode = 'eaten';
+      } else {
+        this.lives--;
+        this.audio.stopSiren();
+        this.audio.death();
+        this.deathTimer = 0;
+        this.setState('dying');
+        return;
+      }
+    }
+  }
+
+  private spawnJuice(x: number, y: number, count: number): void {
+    const colors = ['#8f6bff', '#6a4fff', '#b39aff', '#4a2fb0'];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 20 + Math.random() * 60;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 20,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        size: 1 + Math.random() * 2,
+        color: colors[Math.floor(Math.random() * colors.length)],
+      });
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 140 * dt;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  private updatePopups(dt: number): void {
+    for (const s of this.popups) s.life -= dt;
+    this.popups = this.popups.filter((s) => s.life > 0);
+  }
+
+  private render(): void {
+    drawFrame(this.ctx, {
+      maze: this.maze,
+      time: this.time,
+      pac: this.pac,
+      ghosts: this.ghosts,
+      particles: this.particles,
+      popups: this.popups,
+      hud: {
+        score: this.score,
+        highScore: this.highScore,
+        lives: Math.max(0, this.lives),
+        level: this.level,
+      },
+      state: this.state,
+      frightActive: this.ai.frightened,
+      frightFlashing: this.ai.frightenedEndingSoon(),
+      deathProgress: this.state === 'dying' ? Math.min(1, this.deathTimer / DEATH_DURATION) : 0,
+      levelFlash: this.levelFlash,
+    });
+  }
+
+  destroy(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    this.audio.stopSiren();
+  }
+}
+
+export const GAME_VIEW_HEIGHT = HUD_H + ROWS * TILE;

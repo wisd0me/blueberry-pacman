@@ -1,0 +1,375 @@
+import {
+  COLS,
+  Ghost,
+  HudData,
+  Pacman,
+  Particle,
+  ROWS,
+  ScorePopup,
+  Tile,
+  TILE,
+  Direction,
+} from './types.ts';
+import { Maze } from './maze.ts';
+import type { GameState } from './types.ts';
+
+export const HUD_H = 42;
+const W = COLS * TILE;
+
+const GHOST_COLORS: Record<string, string> = {
+  blinky: '#ff4f4f',
+  pinky: '#ffb3dd',
+  inky: '#4fdcff',
+  clyde: '#ffb347',
+};
+
+const DIR_ANGLE: Record<Direction, number> = {
+  right: 0,
+  down: Math.PI / 2,
+  left: Math.PI,
+  up: -Math.PI / 2,
+  none: 0,
+};
+
+export interface FrameData {
+  maze: Maze;
+  time: number;
+  pac: Pacman;
+  ghosts: Ghost[];
+  particles: Particle[];
+  popups: ScorePopup[];
+  hud: HudData;
+  state: GameState;
+  frightActive: boolean;
+  frightFlashing: boolean;
+  deathProgress: number; // 0..1 during death animation
+  levelFlash: boolean;
+}
+
+export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
+  ctx.clearRect(0, 0, W, HUD_H + ROWS * TILE);
+  ctx.save();
+  ctx.translate(0, HUD_H);
+  drawMaze(ctx, f);
+  drawPellets(ctx, f);
+  drawParticles(ctx, f.particles);
+  if (f.state !== 'dying') {
+    drawPacman(ctx, f.pac, 1, 0);
+  } else {
+    drawPacmanDeath(ctx, f.pac, f.deathProgress);
+  }
+  for (const g of f.ghosts) {
+    drawGhost(ctx, g, f.frightActive, f.frightFlashing);
+  }
+  drawPopups(ctx, f.popups);
+  ctx.restore();
+  drawHud(ctx, f.hud);
+  drawOverlay(ctx, f.state);
+}
+
+function isWallAt(maze: Maze, c: number, r: number): boolean {
+  if (r < 0 || r >= ROWS) return true;
+  if (c < 0 || c >= COLS) return false; // tunnel openings stay open
+  return maze.tileAt(c, r) === Tile.Wall;
+}
+
+function drawMaze(ctx: CanvasRenderingContext2D, f: FrameData): void {
+  const maze = f.maze;
+  const flash = f.levelFlash && Math.floor(f.time * 6) % 2 === 0;
+  const stroke = flash ? '#ffffff' : '#4636b8';
+  const glow = flash ? '#ffffff' : '#6a4fff';
+
+  ctx.save();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 7;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const t = maze.tileAt(c, r);
+      if (t === Tile.Gate) {
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#ff9ecf';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(c * TILE + 1, r * TILE + TILE / 2);
+        ctx.lineTo(c * TILE + TILE - 1, r * TILE + TILE / 2);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+      if (t !== Tile.Wall) continue;
+      const x = c * TILE;
+      const y = r * TILE;
+      ctx.beginPath();
+      if (!isWallAt(maze, c, r - 1)) { ctx.moveTo(x, y + 1); ctx.lineTo(x + TILE, y + 1); }
+      if (!isWallAt(maze, c, r + 1)) { ctx.moveTo(x, y + TILE - 1); ctx.lineTo(x + TILE, y + TILE - 1); }
+      if (!isWallAt(maze, c - 1, r)) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + TILE); }
+      if (!isWallAt(maze, c + 1, r)) { ctx.moveTo(x + TILE - 1, y); ctx.lineTo(x + TILE - 1, y + TILE); }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawBerry(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+): void {
+  // Body with radial gradient for glossiness
+  const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.15, x, y, r);
+  grad.addColorStop(0, '#c9b8ff');
+  grad.addColorStop(0.45, '#8f6bff');
+  grad.addColorStop(1, '#4a2fb0');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  // Specular highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.beginPath();
+  ctx.arc(x - r * 0.35, y - r * 0.42, Math.max(0.6, r * 0.22), 0, Math.PI * 2);
+  ctx.fill();
+  // Tiny green leaf
+  ctx.fillStyle = '#3ecf6a';
+  ctx.beginPath();
+  ctx.ellipse(x + r * 0.15, y - r * 0.95, r * 0.42, r * 0.18, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPellets(ctx: CanvasRenderingContext2D, f: FrameData): void {
+  const maze = f.maze;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const t = maze.tileAt(c, r);
+      const cx = c * TILE + TILE / 2;
+      const cy = r * TILE + TILE / 2;
+      if (t === Tile.Blueberry) {
+        drawBerry(ctx, cx, cy, 2.4);
+      } else if (t === Tile.SuperBlueberry) {
+        const pulse = 5 + Math.sin(f.time * 6 + c + r) * 1.4;
+        ctx.save();
+        ctx.shadowColor = '#8f6bff';
+        ctx.shadowBlur = 12;
+        drawBerry(ctx, cx, cy, pulse);
+        ctx.restore();
+      }
+    }
+  }
+}
+
+function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, deathT: number): void {
+  const r = (TILE / 2 + 1.5) * scale;
+  const mouth = (0.06 + pac.mouthAngle) * Math.PI + deathT * Math.PI * 1.9;
+  const rot = DIR_ANGLE[pac.dir];
+
+  ctx.save();
+  ctx.translate(pac.x, pac.y);
+  ctx.rotate(rot);
+  const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+  grad.addColorStop(0, '#c3ccff');
+  grad.addColorStop(0.5, '#7f8cff');
+  grad.addColorStop(1, '#4b58d8');
+  ctx.fillStyle = grad;
+  ctx.shadowColor = '#7f8cff';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, r, mouth / 2, Math.PI * 2 - mouth / 2);
+  ctx.closePath();
+  ctx.fill();
+  // Glossy shine
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.25, -r * 0.45, r * 0.3, r * 0.16, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye
+  ctx.fillStyle = '#1a1442';
+  ctx.beginPath();
+  ctx.arc(-r * 0.05, -r * 0.5, Math.max(1, r * 0.12), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPacmanDeath(ctx: CanvasRenderingContext2D, pac: Pacman, p: number): void {
+  const scale = Math.max(0.05, 1 - p * 0.9);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - p * p);
+  drawPacman(ctx, { ...pac, mouthAngle: 0.25, dir: pac.dir }, scale, p);
+  ctx.restore();
+}
+
+function drawGhost(
+  ctx: CanvasRenderingContext2D,
+  g: Ghost,
+  frightActive: boolean,
+  frightFlashing: boolean,
+): void {
+  const r = TILE / 2 + 1;
+  const x = g.x;
+  const y = g.y;
+  const eaten = g.mode === 'eaten';
+  const inHouse = g.mode === 'house';
+
+  let bodyColor = GHOST_COLORS[g.name] ?? '#ff4f4f';
+  if (frightActive && !inHouse) {
+    bodyColor = frightFlashing && Math.floor(g.wigglePhase * 3) % 2 === 0 ? '#f4f4ff' : '#3b4cc9';
+  }
+
+  ctx.save();
+  if (!eaten) {
+    // Body: dome + wavy skirt
+    ctx.fillStyle = bodyColor;
+    ctx.shadowColor = bodyColor;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(x, y - 1, r, Math.PI, 0);
+    ctx.lineTo(x + r, y + r - 2);
+    const wig = Math.sin(g.wigglePhase) * 1.2;
+    const humps = 3;
+    const seg = (r * 2) / humps;
+    for (let i = 0; i < humps; i++) {
+      const sx = x + r - i * seg;
+      const ex = sx - seg;
+      const dir = i % 2 === 0 ? 1 : -1;
+      ctx.quadraticCurveTo((sx + ex) / 2, y + r - 2 + dir * (2.4 + wig), ex, y + r - 2);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    if (frightActive && !inHouse) {
+      // Frightened face: dot eyes + zigzag mouth
+      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x - r * 0.35, y - 2, 1.4, 0, Math.PI * 2);
+      ctx.arc(x + r * 0.35, y - 2, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      const my = y + r * 0.45;
+      ctx.moveTo(x - r * 0.55, my);
+      for (let i = 0; i < 4; i++) {
+        ctx.lineTo(x - r * 0.55 + (i + 0.5) * (r * 1.1 / 4), my + (i % 2 === 0 ? -1.8 : 1.8));
+      }
+      ctx.lineTo(x + r * 0.55, my);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+  }
+
+  // Eyes (also used for eaten state)
+  const look = { x: 0, y: 0 };
+  switch (g.dir) {
+    case 'left': look.x = -1.6; break;
+    case 'right': look.x = 1.6; break;
+    case 'up': look.y = -1.6; break;
+    case 'down': look.y = 1.6; break;
+    default: break;
+  }
+  for (const side of [-1, 1]) {
+    const ex = x + side * r * 0.4;
+    const ey = y - 2;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, r * 0.3, r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#26308f';
+    ctx.beginPath();
+    ctx.arc(ex + look.x, ey + look.y, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): void {
+  for (const p of particles) {
+    const a = Math.max(0, p.life / p.maxLife);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (0.5 + a * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
+  ctx.save();
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  for (const s of popups) {
+    ctx.globalAlpha = Math.min(1, s.life);
+    ctx.fillStyle = '#9be8ff';
+    ctx.fillText(String(s.value), s.x, s.y - (1 - s.life) * 14);
+  }
+  ctx.restore();
+}
+
+function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
+  ctx.save();
+  ctx.font = 'bold 13px "Courier New", monospace';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#8f86c9';
+  ctx.textAlign = 'left';
+  ctx.fillText('SCORE', 16, 12);
+  ctx.fillText('HIGH SCORE', 16, 30);
+  ctx.fillStyle = '#eae6ff';
+  ctx.textAlign = 'right';
+  ctx.fillText(String(hud.score).padStart(6, '0'), 120, 12);
+  ctx.fillText(String(hud.highScore).padStart(6, '0'), 130, 30);
+
+  ctx.fillStyle = '#8f86c9';
+  ctx.textAlign = 'center';
+  ctx.fillText('BLUEBERRY PAC-MAN', W / 2 + 40, 12);
+  ctx.fillText(`LEVEL ${hud.level}`, W / 2 + 40, 30);
+
+  // Lives as little pac icons
+  ctx.fillStyle = '#7f8cff';
+  for (let i = 0; i < hud.lives; i++) {
+    const lx = W - 24 - i * 22;
+    const ly = 21;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.arc(lx, ly, 7, Math.PI * 0.25, Math.PI * 1.75);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
+  let text = '';
+  let sub = '';
+  switch (state) {
+    case 'ready': text = 'READY!'; break;
+    case 'paused': text = 'PAUSED'; sub = 'PRESS P TO RESUME'; break;
+    case 'gameOver': text = 'GAME OVER'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
+    case 'win': text = 'YOU WIN'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
+    default: return;
+  }
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cy = HUD_H + (ROWS * TILE) / 2;
+  ctx.shadowColor = '#8f6bff';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = '#f0ecff';
+  ctx.font = 'bold 34px "Courier New", monospace';
+  ctx.fillText(text, W / 2, cy);
+  if (sub) {
+    ctx.shadowBlur = 0;
+    ctx.font = '13px "Courier New", monospace';
+    ctx.fillStyle = '#a79ee0';
+    ctx.fillText(sub, W / 2, cy + 30);
+  }
+  ctx.restore();
+}

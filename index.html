@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blueberry Pac-Man</title>
+  <style>
+    :root {
+      --bg: #05030f;
+      --panel: #0b0820;
+      --accent: #7b5cff;
+      --text: #eae6ff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: radial-gradient(circle at 50% 20%, #131033 0%, var(--bg) 70%);
+      color: var(--text);
+      font-family: "Courier New", Courier, monospace;
+      overflow: hidden;
+    }
+    #app {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px;
+    }
+    #game-shell {
+      position: relative;
+      line-height: 0;
+    }
+    canvas {
+      background: #05030f;
+      border: 2px solid #2c2460;
+      border-radius: 10px;
+      box-shadow: 0 0 40px rgba(123, 92, 255, 0.25);
+      image-rendering: auto;
+    }
+    #controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-family: inherit;
+      font-size: 13px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+    }
+    button:hover { background: #1a1442; }
+    button:active { transform: scale(0.97); }
+    #hints {
+      font-size: 12px;
+      color: #8f86c9;
+      letter-spacing: 1px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="game-shell">
+      <canvas id="game" width="504" height="600"></canvas>
+    </div>
+    <div id="controls">
+      <button id="mute-btn" type="button">MUTE</button>
+      <button id="play-again-btn" type="button" hidden>PLAY AGAIN</button>
+    </div>
+    <div id="hints">ARROWS / WASD TO MOVE &nbsp;•&nbsp; P TO PAUSE &nbsp;•&nbsp; M TO MUTE</div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

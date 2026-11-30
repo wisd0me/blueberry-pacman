@@ -1,0 +1,174 @@
+import {
+  Direction,
+  DIR_VECTORS,
+  Ghost,
+  Pacman,
+  TILE,
+  pixelToCol,
+  pixelToRow,
+} from './types.ts';
+import { Maze } from './maze.ts';
+import { canGo } from './entities.ts';
+
+export type GlobalMode = 'scatter' | 'chase';
+
+/** Classic-style scatter/chase wave durations in seconds. */
+const SCHEDULE: number[] = [7, 20, 7, 20, 5, 20, 5, Infinity];
+
+const SCARED_DURATION = 8;
+const SCARED_DURATION_LATE = 5; // levels 5+
+
+/** Directions in Pac-Man's tie-break priority order. */
+const DIR_ORDER: Direction[] = ['up', 'left', 'down', 'right'];
+
+export class GhostAI {
+  globalMode: GlobalMode = 'scatter';
+  private scheduleIndex = 0;
+  private modeTimer = SCHEDULE[0];
+  frightTimer = 0;
+  level = 1;
+
+  reset(level: number): void {
+    this.level = level;
+    this.globalMode = 'scatter';
+    this.scheduleIndex = 0;
+    this.modeTimer = SCHEDULE[0];
+    this.frightTimer = 0;
+  }
+
+  get frightened(): boolean {
+    return this.frightTimer > 0;
+  }
+
+  frightenedEndingSoon(): boolean {
+    return this.frightTimer > 0 && this.frightTimer < 2;
+  }
+
+  startFrightened(): void {
+    this.frightTimer = this.level >= 5 ? SCARED_DURATION_LATE : SCARED_DURATION;
+  }
+
+  /**
+   * Tick scatter/chase waves and the frightened countdown.
+   * Returns true when a scatter<->chase switch happened (ghosts must reverse).
+   */
+  update(dt: number): boolean {
+    if (this.frightTimer > 0) {
+      this.frightTimer = Math.max(0, this.frightTimer - dt);
+      return false;
+    }
+    this.modeTimer -= dt;
+    if (this.modeTimer <= 0 && this.scheduleIndex < SCHEDULE.length - 1) {
+      this.scheduleIndex++;
+      this.modeTimer = SCHEDULE[this.scheduleIndex];
+      this.globalMode = this.globalMode === 'scatter' ? 'chase' : 'scatter';
+      return true;
+    }
+    return false;
+  }
+
+  private targetTile(ghost: Ghost, pac: Pacman, blinky: Ghost): { x: number; y: number } {
+    const mode = ghost.mode === 'scatter' || ghost.mode === 'chase' ? ghost.mode : this.globalMode;
+    if (mode === 'scatter') return ghost.scatterTarget;
+
+    const pc = pixelToCol(pac.x);
+    const pr = pixelToRow(pac.y);
+    const pv = DIR_VECTORS[pac.dir === 'none' ? 'left' : pac.dir];
+
+    switch (ghost.name) {
+      case 'blinky':
+        return { x: pc, y: pr };
+      case 'pinky':
+        return { x: pc + pv.x * 4, y: pr + pv.y * 4 };
+      case 'inky': {
+        const ax = pc + pv.x * 2;
+        const ay = pr + pv.y * 2;
+        const bc = pixelToCol(blinky.x);
+        const br = pixelToRow(blinky.y);
+        return { x: ax + (ax - bc), y: ay + (ay - br) };
+      }
+      case 'clyde': {
+        const gc = pixelToCol(ghost.x);
+        const gr = pixelToRow(ghost.y);
+        const d = Math.hypot(pc - gc, pr - gr);
+        return d > 8 ? { x: pc, y: pr } : ghost.scatterTarget;
+      }
+    }
+  }
+
+  /**
+   * Direction choice at a tile center. Handles frightened randomness,
+   * forced reversal on mode switches, and per-personality targeting.
+   */
+  decide(ghost: Ghost, maze: Maze, pac: Pacman, blinky: Ghost, col: number, row: number): Direction {
+    const canGate = ghost.mode === 'eaten';
+
+    if (ghost.mode === 'eaten') {
+      return this.stepToward(ghost, maze, col, row, { x: 13, y: 15 }, true);
+    }
+
+    if (ghost.reversePending) {
+      ghost.reversePending = false;
+      const back = { up: 'down', down: 'up', left: 'right', right: 'left' } as const;
+      const d = back[ghost.dir === 'none' ? 'up' : ghost.dir];
+      if (canGo(maze, col, row, d, canGate)) return d;
+    }
+
+    if (ghost.mode === 'frightened' || this.frightTimer > 0) {
+      const options = DIR_ORDER.filter(
+        (d) => d !== opposite(ghost.dir) && canGo(maze, col, row, d, false),
+      );
+      if (options.length === 0) return opposite(ghost.dir);
+      return options[Math.floor(Math.random() * options.length)];
+    }
+
+    return this.stepToward(ghost, maze, col, row, this.targetTile(ghost, pac, blinky), false);
+  }
+
+  private stepToward(
+    ghost: Ghost,
+    maze: Maze,
+    col: number,
+    row: number,
+    target: { x: number; y: number },
+    canGate: boolean,
+  ): Direction {
+    const options = DIR_ORDER.filter(
+      (d) => d !== opposite(ghost.dir) && canGo(maze, col, row, d, canGate),
+    );
+    if (options.length === 0) {
+      const all = DIR_ORDER.filter((d) => canGo(maze, col, row, d, canGate));
+      if (all.length === 0) return 'none';
+      return all[0];
+    }
+    let best = options[0];
+    let bestDist = Infinity;
+    for (const d of options) {
+      const v = DIR_VECTORS[d];
+      const nc = col + v.x;
+      const nr = row + v.y;
+      const dx = nc - target.x;
+      const dy = nr - target.y;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = d;
+      }
+    }
+    return best;
+  }
+}
+
+function opposite(d: Direction): Direction {
+  switch (d) {
+    case 'up': return 'down';
+    case 'down': return 'up';
+    case 'left': return 'right';
+    case 'right': return 'left';
+    default: return 'none';
+  }
+}
+
+export function tileCenterPx(col: number, row: number): { x: number; y: number } {
+  return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
+}
