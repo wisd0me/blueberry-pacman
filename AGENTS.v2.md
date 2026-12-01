@@ -19,7 +19,7 @@ You are a state machine over the turn plan. At the start of each turn, determine
 
 - **S1 scaffold** → `package.json`, `tsconfig.json`, `index.html`, `src/types.ts`
 - **S2 world** → `src/maze.ts`, `src/audio.ts` → then run the Maze Validation script (see below). Gate: script output must PASS before S3. Do not re-verify the maze by any other means, ever.
-- **S3 motion** → `src/entities.ts`, `src/ghostAI.ts`
+- **S3 motion** → `src/entities.ts`, `src/ghostAI.ts` → then run the Motion Validation script (see below). Gate: script output must PASS before S4. Do not re-verify movement by any other means (never by playing it in a browser, never by tracing the math in your head).
 - **S4 presentation** → `src/renderer.ts`, `src/game.ts`, `src/main.ts`
 - **S5 verify** → `npm install && npx tsc --noEmit && npm run build`; fix errors with targeted `edit` calls; loop S5 until clean, then summarize in ≤ 15 lines and STOP.
 
@@ -48,7 +48,7 @@ Inside thinking you MUST NOT:
 |------|-------|
 | 1 | `package.json`, `tsconfig.json`, `index.html`, `src/types.ts` |
 | 2 | `src/maze.ts`, `src/audio.ts` |
-| 3 | `src/entities.ts`, `src/ghostAI.ts` |
+| 3 | `src/entities.ts`, `src/ghostAI.ts` + motion validator run |
 | 4 | `src/renderer.ts`, `src/game.ts`, `src/main.ts` |
 | 5 | `npm install && npx tsc --noEmit && npm run build` — fix all errors until clean |
 
@@ -106,6 +106,22 @@ PASS criteria: `rows: 31`, `widths ok: true`, ~240 pellets / 4 supers, `unreacha
 - House release timers: Blinky 0 s (starts out), Pinky 1 s, Inky 4 s, Clyde 7 s, minus `0.6 * (level-1)` floor 0. While in house, bob vertically ±3 px. `leaving` is a scripted pixel-space path: slide to x of col 13, then straight up through the gate to row 11, then adopt the current global mode and a random left/right heading.
 - Speeds: ghosts `min(104, 84 + level*3)`, frightened 62, eaten 240. Pac-Man `96 + min(level-1,4)*4`.
 
+## Motion Validation (run this after writing `entities.ts` + `ghostAI.ts`, before proceeding)
+```bash
+node benchmark/validate-motion.mjs
+```
+It bundles `src/*.ts` with esbuild (uses `node_modules/.bin/esbuild` if present, otherwise `npx -y esbuild`) and drives the real `stepPacman` / `stepGhost` / `GhostAI` headless for ~60 simulated seconds. PASS = the last line is `MOTION VALIDATION PASS` and the exit code is 0.
+
+It checks the invariants that `tsc` cannot see and that a static read of the code always seems to satisfy:
+1. **Net travel** — every frame advances ~`speed × dt` px. This is the check for the classic freeze: computing the distance to the *current* tile center with a signed projection goes negative the moment the entity passes the center, and the code then snaps it backwards forever (net 0 px/frame, Pac-Man vibrates at spawn).
+2. **Turns drive** — a queued direction applied at a center actually moves the entity on the new axis.
+3. **Wall stop** — the entity halts exactly on the last open center, never inside a wall, and `dir='none'`.
+4. **Restart** — a fresh keypress at a dead-end wall resumes motion (pitfall 5).
+5. **Tunnel** — pixel x wraps and the entity stays on the tunnel row.
+6. **Soak** — 4 ghosts + AI for 3600 frames: zero stalled ghost frames, no ghost inside a wall or through the gate while hunting, and Pac-Man eats > 20 blueberries.
+
+If any check fails, fix `entities.ts` / `ghostAI.ts` and rerun. A build that compiles but scores 0 points is still a failure — this gate is worth more than the whole renderer.
+
 ## Audio (`src/audio.ts`)
 - `AudioEngine` class with LAZY `AudioContext` creation + `unlock()` called on first `pointerdown`/`keydown` (autoplay policy!). Master gain node; `toggleMute()` returns the new muted state so the UI label can sync (`MUTE` / `UNMUTE`).
 - Procedural sounds: blueberry eat (short square blip alternating pitch), super-blueberry (rising sweep), eat-ghost (descending zap), death (falling sawtooth), game over, win fanfare. Siren: looping detuned sawtooth + LFO through a lowpass; `startSiren(intensity)`, `setSirenIntensity(0..1)` (rises as pellets are eaten), `stopSiren()`.
@@ -157,4 +173,5 @@ Deviating from these names = automatic loss of grading points even if the game w
 ## Definition of Done
 - `npm install && npx tsc --noEmit && npm run build` exits with ZERO errors.
 - Maze validator passes (31 rows × 28 chars, 0 unreachable pellets).
+- Motion validator passes (`node benchmark/validate-motion.mjs` → `MOTION VALIDATION PASS`).
 - Then write a short summary of what was built and STOP. Do not start extra features.
