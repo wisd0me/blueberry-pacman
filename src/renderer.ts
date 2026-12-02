@@ -313,14 +313,19 @@ function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.save();
   ctx.font = 'bold 13px "Courier New", monospace';
   ctx.textBaseline = 'middle';
+  // Two-column header: the value column is placed from the measured width of the
+  // widest label, so a 7+ digit high score can never grow back into the text.
+  const rows: Array<[string, number, number]> = [
+    ['SCORE', hud.score, 12],
+    ['HIGH SCORE', hud.highScore, 30],
+  ];
+  const labelX = 16;
+  const valueX = labelX + Math.max(...rows.map(([l]) => ctx.measureText(l).width)) + 12;
   ctx.fillStyle = '#8f86c9';
   ctx.textAlign = 'left';
-  ctx.fillText('SCORE', 16, 12);
-  ctx.fillText('HIGH SCORE', 16, 30);
+  for (const [label, , y] of rows) ctx.fillText(label, labelX, y);
   ctx.fillStyle = '#eae6ff';
-  ctx.textAlign = 'right';
-  ctx.fillText(String(hud.score).padStart(6, '0'), 120, 12);
-  ctx.fillText(String(hud.highScore).padStart(6, '0'), 130, 30);
+  for (const [, value, y] of rows) ctx.fillText(String(value).padStart(6, '0'), valueX, y);
 
   ctx.fillStyle = '#8f86c9';
   ctx.textAlign = 'center';
