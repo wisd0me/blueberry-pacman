@@ -19,6 +19,16 @@ a benchmark agent inside this repo**, or it can copy the solution.
 6. Recommended: N = 3 runs per model, report mean score ± spread, plus
    first-pass build success rate (clean `tsc` on first try) as a tie-breaker.
 
+## Developer-side Gates (reference repo only)
+Run these straight after touching the corresponding module; each exits 0 on PASS
+and bundles the real `src/` with esbuild (no browser, no test framework).
+
+```bash
+node benchmark/validate-motion.mjs   # stepping: travel, wall stop, turns, tunnel, 60s soak
+node benchmark/validate-scale.mjs    # logical 504x600 preserved, 1.18 default, ?scale= honoured
+node benchmark/validate-hitstop.mjs  # eat-ghost freeze-frame: pinned popup, zero movement, combo
+```
+
 ## Automated Score (grade.sh, 100 pts)
 | Area | Pts |
 |---|---|

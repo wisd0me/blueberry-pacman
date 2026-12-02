@@ -2,11 +2,14 @@ import {
   Direction,
   GameState,
   Ghost,
+  GhostName,
   Pacman,
   Particle,
   ROWS,
+  SCORE_POPUP_LIFE,
   ScorePopup,
   TILE,
+  GHOST_EAT_FREEZE_DURATION,
   pixelToCol,
   pixelToRow,
 } from './types.ts';
@@ -61,6 +64,10 @@ export class Game {
 
   private totalPellets = 1;
   private ghostCombo = 0;
+  /** Remaining hitstop seconds after eating a frightened ghost (0 = no freeze). */
+  private freezeTimer = 0;
+  /** Ghost hidden together with Pac-Man while the hitstop popup is on screen. */
+  private frozenGhost: GhostName | null = null;
   private readyTimer = READY_DURATION;
   private deathTimer = 0;
   private levelTimer = 0;
@@ -126,6 +133,8 @@ export class Game {
       return g;
     });
     this.ghostCombo = 0;
+    this.freezeTimer = 0;
+    this.frozenGhost = null;
     this.readyTimer = READY_DURATION;
     this.setState('ready');
   }
@@ -169,6 +178,9 @@ export class Game {
   }
 
   private startSiren(): void {
+    // Keep the siren silent through a hitstop, even if the game was paused and
+    // resumed inside one.
+    if (this.freezeTimer > 0) return;
     this.audio.startSiren(this.sirenIntensity());
   }
 
@@ -178,12 +190,16 @@ export class Game {
   }
 
   frame(dt: number): void {
-    this.time += dt;
     this.update(dt);
     this.render();
   }
 
   private update(dt: number): void {
+    if (this.state === 'playing' && this.freezeTimer > 0) {
+      this.stepFreeze(dt);
+      return;
+    }
+    this.time += dt;
     switch (this.state) {
       case 'ready':
         this.readyTimer -= dt;
@@ -228,6 +244,19 @@ export class Game {
     }
     this.updateParticles(dt);
     this.updatePopups(dt);
+  }
+
+  /**
+   * Eat-ghost hitstop: nothing but this timer advances (not even `this.time`),
+   * so the frozen frame (Pac-Man hidden, ghost hidden, combo popup shown) holds
+   * perfectly still.
+   */
+  private stepFreeze(dt: number): void {
+    this.freezeTimer -= dt;
+    if (this.freezeTimer > 0) return;
+    this.freezeTimer = 0;
+    this.frozenGhost = null;
+    this.startSiren();
   }
 
   private updatePlaying(dt: number): void {
@@ -355,10 +384,13 @@ export class Game {
         this.ghostCombo = Math.min(3, this.ghostCombo + 1);
         this.score += value;
         this.highScore = Math.max(this.highScore, this.score);
-        this.popups.push({ x: g.x, y: g.y, value, life: 1 });
+        this.popups.push({ x: g.x, y: g.y, value, life: SCORE_POPUP_LIFE });
         this.spawnJuice(g.x, g.y, 12);
         this.audio.eatGhost();
         g.mode = 'eaten';
+        this.beginFreeze(g);
+        // One ghost per frame: the hitstop owns the rest of it.
+        return;
       } else {
         this.lives--;
         this.audio.stopSiren();
@@ -368,6 +400,13 @@ export class Game {
         return;
       }
     }
+  }
+
+  /** Freeze the frame on the eaten ghost while its combo score is on screen. */
+  private beginFreeze(g: Ghost): void {
+    this.freezeTimer = GHOST_EAT_FREEZE_DURATION;
+    this.frozenGhost = g.name;
+    this.audio.stopSiren();
   }
 
   private spawnJuice(x: number, y: number, count: number): void {
@@ -418,6 +457,7 @@ export class Game {
         level: this.level,
       },
       state: this.state,
+      frozenGhost: this.frozenGhost,
       frightActive: this.ai.frightened,
       frightFlashing: this.ai.frightenedEndingSoon(),
       deathProgress: this.state === 'dying' ? Math.min(1, this.deathTimer / DEATH_DURATION) : 0,

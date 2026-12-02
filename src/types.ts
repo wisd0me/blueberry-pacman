@@ -10,6 +10,19 @@ export const ROWS = 31;
  */
 export const DEFAULT_DISPLAY_SCALE = 1.18;
 
+/**
+ * Hitstop length, in seconds, when Pac-Man eats a frightened ghost.
+ *
+ * Entity movement, the ghost-house/AI timers and the score popups all hold
+ * still for this long while Pac-Man and the swallowed ghost are hidden and the
+ * combo value (200/400/800/1600) is shown where the ghost died. When it ends the
+ * ghost resumes in `eaten` (eyes-only) state, heading back to the house.
+ */
+export const GHOST_EAT_FREEZE_DURATION = 1.2;
+
+/** How long a score popup floats and fades once the hitstop around it ends. */
+export const SCORE_POPUP_LIFE = 1;
+
 /** Tile semantics encoded as single characters in the maze layout strings. */
 export const enum Tile {
   Empty = ' ',

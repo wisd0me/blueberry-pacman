@@ -1,6 +1,7 @@
 import {
   COLS,
   Ghost,
+  GhostName,
   HudData,
   Pacman,
   Particle,
@@ -40,6 +41,11 @@ export interface FrameData {
   popups: ScorePopup[];
   hud: HudData;
   state: GameState;
+  /**
+   * Name of the ghost swallowed this frame, set for the whole eat-ghost
+   * hitstop: Pac-Man and that ghost are hidden and only the combo popup shows.
+   */
+  frozenGhost: GhostName | null;
   frightActive: boolean;
   frightFlashing: boolean;
   deathProgress: number; // 0..1 during death animation
@@ -54,11 +60,12 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
   drawPellets(ctx, f);
   drawParticles(ctx, f.particles);
   if (f.state !== 'dying') {
-    drawPacman(ctx, f.pac, 1, 0);
+    if (!f.frozenGhost) drawPacman(ctx, f.pac, 1, 0);
   } else {
     drawPacmanDeath(ctx, f.pac, f.deathProgress);
   }
   for (const g of f.ghosts) {
+    if (g.name === f.frozenGhost) continue;
     drawGhost(ctx, g, f.frightActive, f.frightFlashing);
   }
   drawPopups(ctx, f.popups);
