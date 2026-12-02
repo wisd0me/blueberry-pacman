@@ -189,11 +189,6 @@ function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, d
   ctx.beginPath();
   ctx.ellipse(-r * 0.25, -r * 0.45, r * 0.3, r * 0.16, -0.6, 0, Math.PI * 2);
   ctx.fill();
-  // Eye
-  ctx.fillStyle = '#1a1442';
-  ctx.beginPath();
-  ctx.arc(-r * 0.05, -r * 0.5, Math.max(1, r * 0.12), 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 
