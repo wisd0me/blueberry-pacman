@@ -2,6 +2,14 @@ export const TILE = 18;
 export const COLS = 28;
 export const ROWS = 31;
 
+/**
+ * How much larger than its 504x600 logical grid the game renders by default.
+ * Purely visual: TILE, px/s speeds and tile-centre math stay in logical units.
+ * Overridable per run with `?scale=`, localStorage `blueberry-pacman.scale`, or
+ * `data-scale` on the canvas (see src/scale.ts).
+ */
+export const DEFAULT_DISPLAY_SCALE = 1.18;
+
 /** Tile semantics encoded as single characters in the maze layout strings. */
 export const enum Tile {
   Empty = ' ',

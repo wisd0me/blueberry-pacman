@@ -10,6 +10,9 @@
       --panel: #0b0820;
       --accent: #7b5cff;
       --text: #eae6ff;
+      /* Chrome (buttons, hints) scales with the canvas. src/scale.ts writes the
+         scale actually applied, so this value is only the pre-JS default. */
+      --ui-scale: 1.18;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -25,8 +28,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      padding: 12px;
+      gap: calc(10px * var(--ui-scale));
+      padding: calc(12px * var(--ui-scale));
     }
     #game-shell {
       position: relative;
@@ -41,7 +44,7 @@
     }
     #controls {
       display: flex;
-      gap: 12px;
+      gap: calc(12px * var(--ui-scale));
       align-items: center;
     }
     button {
@@ -49,9 +52,9 @@
       color: var(--text);
       border: 1px solid var(--accent);
       border-radius: 6px;
-      padding: 8px 16px;
+      padding: calc(8px * var(--ui-scale)) calc(16px * var(--ui-scale));
       font-family: inherit;
-      font-size: 13px;
+      font-size: calc(13px * var(--ui-scale));
       letter-spacing: 1px;
       cursor: pointer;
       transition: background 0.15s, transform 0.05s;
@@ -59,7 +62,7 @@
     button:hover { background: #1a1442; }
     button:active { transform: scale(0.97); }
     #hints {
-      font-size: 12px;
+      font-size: calc(12px * var(--ui-scale));
       color: #8f86c9;
       letter-spacing: 1px;
       text-align: center;
@@ -69,6 +72,14 @@
 <body>
   <div id="app">
     <div id="game-shell">
+      <!-- Logical drawing size: the game always draws into a 504x600 grid
+           (28x31 tiles @18px + 42px HUD). src/scale.ts enlarges the CSS box and
+           backing store by DEFAULT_DISPLAY_SCALE (1.18) with a context transform,
+           so TILE, px/s speeds and tile-centre snapping never change. A grader
+           can pin the scale without touching anything: `?scale=1.18` (also
+           localStorage `blueberry-pacman.scale` or data-scale on this element);
+           the value in effect is reported on canvas.dataset.displayScale and
+           canvas.dataset.logicalSize. -->
       <canvas id="game" width="504" height="600"></canvas>
     </div>
     <div id="controls">

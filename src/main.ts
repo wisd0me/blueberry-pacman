@@ -1,9 +1,13 @@
 import { AudioEngine } from './audio.ts';
 import { Game } from './game.ts';
+import { fitCanvas } from './scale.ts';
 
 function main(): void {
   const canvas = document.getElementById('game') as HTMLCanvasElement | null;
   if (!canvas) throw new Error('Canvas #game not found');
+
+  const ctx = canvas.getContext('2d');
+  if (ctx) fitCanvas(canvas, ctx);
 
   const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement | null;
   const playAgainBtn = document.getElementById('play-again-btn') as HTMLButtonElement | null;
@@ -42,6 +46,13 @@ function main(): void {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+
+  // Window resizes and browser zoom (which changes devicePixelRatio) re-fit the
+  // canvas; assigning canvas.width resets the context, so the transform is
+  // re-applied by fitCanvas itself.
+  window.addEventListener('resize', () => {
+    if (ctx) fitCanvas(canvas, ctx);
+  });
 }
 
 main();

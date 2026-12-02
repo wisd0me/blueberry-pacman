@@ -122,6 +122,17 @@ It checks the invariants that `tsc` cannot see and that a static read of the cod
 
 If any check fails, fix `entities.ts` / `ghostAI.ts` and rerun. A build that compiles but scores 0 points is still a failure — this gate is worth more than the whole renderer.
 
+## Display Scale (`src/scale.ts`)
+```bash
+node benchmark/validate-scale.mjs
+```
+The game is drawn ~18% larger than its grid, and that must stay a pure rendering concern:
+- `TILE`, every `px/s` speed, the maze grid and `moveAlongGrid`'s tile-centre snapping live in the **logical** 504×600 space (`LOGICAL_W`, `LOGICAL_H`) and must never learn that scaling exists.
+- `fitCanvas()` sizes the CSS box + backing store and applies `ctx.setTransform(backing / logical, …)`; the numbers are derived from the *rounded* backing size so one logical pixel maps to an exact device-pixel boundary (crisp at any scale, on HiDPI, and under browser zoom — `main.ts` re-fits on `resize`, and assigning `canvas.width` resets the context, which is why the transform is re-applied inside `fitCanvas`).
+- Default `DEFAULT_DISPLAY_SCALE = 1.18`; with no explicit scale it also shrinks to fit a small window instead of clipping.
+- **Grader-settable, no code changes needed**: `?scale=1.18` (highest priority) → localStorage `blueberry-pacman.scale` → `data-scale` on the canvas. An explicit scale is honoured exactly (no viewport clamping), so `?scale=1` gives a pixel-exact 504×600 box. The value in effect is readable off the DOM: `canvas.dataset.displayScale`, `canvas.dataset.logicalSize` (`"504x600"`).
+- DOM chrome (buttons, hints) scales with the `--ui-scale` custom property, kept in sync by `fitCanvas()`.
+
 ## Audio (`src/audio.ts`)
 - `AudioEngine` class with LAZY `AudioContext` creation + `unlock()` called on first `pointerdown`/`keydown` (autoplay policy!). Master gain node; `toggleMute()` returns the new muted state so the UI label can sync (`MUTE` / `UNMUTE`).
 - Procedural sounds: blueberry eat (short square blip alternating pitch), super-blueberry (rising sweep), eat-ghost (descending zap), death (falling sawtooth), game over, win fanfare. Siren: looping detuned sawtooth + LFO through a lowpass; `startSiren(intensity)`, `setSirenIntensity(0..1)` (rises as pellets are eaten), `stopSiren()`.
@@ -129,7 +140,7 @@ If any check fails, fix `entities.ts` / `ghostAI.ts` and rerun. A build that com
 ## Renderer (`src/renderer.ts`)
 - One entry point `drawFrame(ctx, FrameData)`; `FrameData` carries maze, time, pac, ghosts, particles, popups, HUD numbers, state, fright flags, death progress, level-flash flag.
 - Blueberries: radial-gradient berry (light lavender core → deep indigo rim), tiny white specular dot, tiny green leaf ellipse on top. Supers pulse (radius 5 ± 1.4 by `sin(time)`), with glow.
-- Pac-Man: periwinkle/blueberry-themed gradient disc with gloss highlight and eye, mouth wedge animated by oscillating angle; death animation = mouth opens to full circle while shrinking/fading.
+- Pac-Man: periwinkle/blueberry-themed gradient disc with gloss highlight (no eye — a clean wedge silhouette reads better at this size), mouth wedge animated by oscillating angle; death animation = mouth opens to full circle while shrinking/fading.
 - Ghosts: dome + 3-hump animated wavy skirt, per-name colors (red/pink/cyan/orange), eyes with pupils offset toward travel direction; frightened = blue body (flashing white in the last ~2 s of the timer) with dot eyes + zigzag mouth; eaten = eyes only.
 - Maze walls: per wall tile, stroke only the edges that border non-wall tiles, indigo stroke with `shadowBlur` neon glow. Gate drawn as a pink horizontal line. Level-complete: flash walls white.
 - Particles: purple "blueberry juice" splash (6–14 dots, gravity, ~0.5 s fade) on every pellet/ghost eaten. Score popups (200/400/800/1600) float up and fade.
@@ -143,7 +154,7 @@ If any check fails, fix `entities.ts` / `ghostAI.ts` and rerun. A build that com
 - `main.ts`: get canvas + `getContext('2d')`, instantiate `AudioEngine` + `Game`, rAF loop with `dt = min(0.05, (now-last)/1000)`, unlock audio on first interaction, wire buttons.
 
 ## DOM Contract (`index.html` — keep ids and behavior EXACT)
-- `<canvas id="game" width="504" height="600">`
+- `<canvas id="game" width="504" height="600">` — these attributes are the **logical** drawing size and stay exactly as written; `src/scale.ts` enlarges the CSS box and backing store at runtime (see Display Scale).
 - `<button id="mute-btn">MUTE</button>` — label swapped by JS to `UNMUTE`.
 - `<button id="play-again-btn" hidden>PLAY AGAIN</button>` — visibility toggled via the **`hidden` property** (`btn.hidden = !(state==='gameOver'||state==='win')`), NOT a CSS class. If you use a class instead, define the CSS for it; mismatch between HTML and JS toggling is a classic bug.
 - Hints line: `ARROWS / WASD TO MOVE • P TO PAUSE • M TO MUTE`. All UI text strictly English. Dark indigo theme, monospace font, centered layout.
@@ -174,4 +185,5 @@ Deviating from these names = automatic loss of grading points even if the game w
 - `npm install && npx tsc --noEmit && npm run build` exits with ZERO errors.
 - Maze validator passes (31 rows × 28 chars, 0 unreachable pellets).
 - Motion validator passes (`node benchmark/validate-motion.mjs` → `MOTION VALIDATION PASS`).
+- Scale validator passes (`node benchmark/validate-scale.mjs` — logical 504×600 preserved, 1.18 default, `?scale=` honoured).
 - Then write a short summary of what was built and STOP. Do not start extra features.
