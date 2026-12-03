@@ -209,7 +209,9 @@ for (const [i, name] of order.entries()) {
     const clock = game.time;
     const gx = g.x, gy = g.y;
     for (let f = 0; f < 20; f++) frame();
-    assert(game.time > clock + 0.25, `scene clock stalled (${(game.time - clock).toFixed(3)}s over 20 frames)`);
+    // The scene clock is an animation clock (scaled by SPEED_SCALE), so only a
+    // real stall shows up against this threshold.
+    assert(game.time > clock + 0.15, `scene clock stalled (${(game.time - clock).toFixed(3)}s over 20 frames)`);
     assert(Math.abs(g.x - gx) + Math.abs(g.y - gy) > 1, 'eyes never headed home after the freeze');
     assert(eaten.popup.life < life, `popup never decayed after the freeze (life ${eaten.popup.life})`);
     comboSeen.push(expectedValue);

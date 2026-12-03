@@ -11,6 +11,15 @@ export const ROWS = 31;
 export const DEFAULT_DISPLAY_SCALE = 1.18;
 
 /**
+ * Global pace multiplier for movement and entity animation (1 = original speed).
+ * Applied to Pac-Man's and the ghosts' px/s speeds, the ghost house exit run,
+ * the idle house bob and the mouth/wiggle animation rates, so the whole board
+ * slows down together. State timers (READY!, hitstop, death, level) are real
+ * seconds and stay untouched.
+ */
+export const SPEED_SCALE = 0.9;
+
+/**
  * Hitstop length, in seconds, when Pac-Man eats a frightened ghost.
  *
  * Entity movement, the ghost-house/AI timers and the score popups all hold

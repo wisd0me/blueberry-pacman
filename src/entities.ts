@@ -6,6 +6,7 @@ import {
   GhostName,
   Pacman,
   ROWS,
+  SPEED_SCALE,
   Tile,
   Vec2,
   OPPOSITE,
@@ -23,7 +24,7 @@ export function createPacman(level: number = 1): Pacman {
     x: 12 * TILE + TILE / 2,
     y: 26 * TILE + TILE / 2,
     dir: 'left',
-    speed: 96 + Math.min(level - 1, 4) * 4,
+    speed: (96 + Math.min(level - 1, 4) * 4) * SPEED_SCALE,
     mouthAngle: 0.25,
     mouthOpen: true,
     inputQueue: [],
@@ -158,7 +159,7 @@ function moveAlongGrid(
 /** Advance Pac-Man with delta-time movement and buffered input turns at tile centers. */
 export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
   // Mouth animation
-  const swing = 9 * dt;
+  const swing = 9 * SPEED_SCALE * dt;
   if (pac.mouthOpen) {
     pac.mouthAngle += swing;
     if (pac.mouthAngle >= 0.32) pac.mouthOpen = false;
@@ -195,7 +196,7 @@ export function stepGhost(
   canPassGate: boolean,
   decide: (col: number, row: number) => Direction,
 ): void {
-  ghost.wigglePhase += dt * 6;
+  ghost.wigglePhase += dt * 6 * SPEED_SCALE;
   moveAlongGrid(ghost, maze, dt, {
     canPassGate,
     onCenter: (col, row) => {

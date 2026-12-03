@@ -8,6 +8,7 @@ import {
   ROWS,
   SCORE_POPUP_LIFE,
   ScorePopup,
+  SPEED_SCALE,
   TILE,
   GHOST_EAT_FREEZE_DURATION,
   pixelToCol,
@@ -199,7 +200,7 @@ export class Game {
       this.stepFreeze(dt);
       return;
     }
-    this.time += dt;
+    this.time += dt * SPEED_SCALE; // animation clock (house bob, pellet pulse, level flash)
     switch (this.state) {
       case 'ready':
         this.readyTimer -= dt;
@@ -327,7 +328,7 @@ export class Game {
       g.houseTimer -= dt;
       const baseY = 15 * TILE + TILE / 2;
       g.y = baseY + Math.sin(this.time * 3.2 + g.wigglePhase) * 3.2;
-      g.wigglePhase += dt * 2;
+      g.wigglePhase += dt * 2 * SPEED_SCALE;
       if (g.houseTimer <= 0) {
         g.mode = 'leaving';
       }
@@ -337,7 +338,7 @@ export class Game {
     if (g.mode === 'leaving') {
       const targetX = 13 * TILE + TILE / 2;
       const exitY = 11 * TILE + TILE / 2;
-      const speed = 80;
+      const speed = 80 * SPEED_SCALE;
       if (Math.abs(g.x - targetX) > 1) {
         g.x += Math.sign(targetX - g.x) * Math.min(speed * dt, Math.abs(g.x - targetX));
         g.dir = g.x < targetX ? 'right' : 'left';
@@ -360,9 +361,10 @@ export class Game {
     }
 
     g.speed =
-      g.mode === 'eaten' ? 240 :
+      SPEED_SCALE *
+      (g.mode === 'eaten' ? 240 :
       g.mode === 'frightened' ? 62 :
-      Math.min(104, 84 + this.level * 3);
+      Math.min(104, 84 + this.level * 3));
 
     stepGhost(g, this.maze, dt, g.mode === 'eaten', (col, row) =>
       this.ai.decide(g, this.maze, this.pac, blinky, col, row),
