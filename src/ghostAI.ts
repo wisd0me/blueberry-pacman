@@ -94,6 +94,9 @@ export class GhostAI {
         return d > 8 ? { x: pc, y: pr } : ghost.scatterTarget;
       }
     }
+    // Exhaustive over GhostName today; a future 5th personality must be added
+    // above, and this fallback keeps the return type honest meanwhile.
+    return ghost.scatterTarget;
   }
 
   /**

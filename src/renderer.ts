@@ -17,7 +17,7 @@ import type { GameState } from './types.ts';
 export const HUD_H = 42;
 const W = COLS * TILE;
 
-const GHOST_COLORS: Record<string, string> = {
+const GHOST_COLORS: Record<GhostName, string> = {
   blinky: '#ff4f4f',
   pinky: '#ffb3dd',
   inky: '#4fdcff',
@@ -219,7 +219,7 @@ function drawGhost(
   const eaten = g.mode === 'eaten';
   const inHouse = g.mode === 'house';
 
-  let bodyColor = GHOST_COLORS[g.name] ?? '#ff4f4f';
+  let bodyColor = GHOST_COLORS[g.name];
   if (frightActive && !inHouse) {
     bodyColor = frightFlashing && Math.floor(g.wigglePhase * 3) % 2 === 0 ? '#f4f4ff' : '#3b4cc9';
   }

@@ -35,7 +35,7 @@ const DEATH_DURATION = 1.6;
 const READY_DURATION = 2;
 const LEVEL_COMPLETE_DURATION = 2.2;
 
-const HOUSE_RELEASE: Record<string, number> = {
+const HOUSE_RELEASE: Record<GhostName, number> = {
   blinky: 0,
   pinky: 1,
   inky: 4,
