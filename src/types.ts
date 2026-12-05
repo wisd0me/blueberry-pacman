@@ -126,6 +126,12 @@ export interface Pacman extends Entity {
   inputQueue: BufferedInput[];
   /** Remaining micro-pause seconds from eating a dot/energizer (0 = no pause). */
   eatPauseTimer: number;
+  /**
+   * Render-only facing. dir goes 'none' at a wall stop, but the sprite must
+   * keep looking at the wall it hit instead of snapping to DIR_ANGLE.none
+   * (right). Updated whenever dir is a real direction.
+   */
+  facing: Direction;
 }
 
 export interface Ghost extends Entity {

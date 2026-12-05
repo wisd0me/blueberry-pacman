@@ -146,7 +146,13 @@ check('wall stop lands on last open centre', () => {
   const expected = center(9); // cols 9..12 are open on row 26, col 8 is wall
   assertNear(pac.x, expected, 0.01, `stop x (col ${pixelToCol(pac.x)})`);
   if (inWall(maze, pac)) throw new Error('pacman stopped inside a wall');
-  return `x=${pac.x.toFixed(1)} dir=${pac.dir}`;
+  // Soft reference check (the field is optional for graded workspaces): after
+  // stopping at the LEFT wall the wedge must keep facing left, not snap to
+  // DIR_ANGLE.none (right) just because dir became 'none'.
+  if ('facing' in pac && pac.facing !== 'left') {
+    throw new Error(`facing=${pac.facing} after a left-wall stop — sprite snaps around`);
+  }
+  return `x=${pac.x.toFixed(1)} dir=${pac.dir} facing=${'facing' in pac ? pac.facing : 'n/a'}`;
 });
 
 // 4. Stopped at a wall, a fresh keypress must restart motion (dir was 'none').

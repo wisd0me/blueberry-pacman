@@ -173,7 +173,9 @@ function drawPellets(ctx: CanvasRenderingContext2D, f: FrameData): void {
 function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, deathT: number): void {
   const r = (TILE / 2 + 1.5) * scale;
   const mouth = (0.06 + pac.mouthAngle) * Math.PI + deathT * Math.PI * 1.9;
-  const rot = DIR_ANGLE[pac.dir];
+  // facing, not dir: dir is 'none' while stopped at a wall, and DIR_ANGLE.none
+  // would snap the wedge around to face right.
+  const rot = DIR_ANGLE[pac.facing ?? pac.dir];
 
   ctx.save();
   ctx.translate(pac.x, pac.y);

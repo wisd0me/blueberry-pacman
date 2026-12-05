@@ -32,6 +32,7 @@ export function createPacman(level: number = 1): Pacman {
     mouthOpen: true,
     inputQueue: [],
     eatPauseTimer: 0,
+    facing: 'left',
   };
 }
 
@@ -325,6 +326,11 @@ export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
       return null;
     },
   });
+
+  // Track render facing after the step: turns apply immediately, and a wall
+  // stop (dir -> 'none') keeps the sprite looking at the wall instead of
+  // snapping to face right.
+  if (pac.dir !== 'none') pac.facing = pac.dir;
 }
 
 /**
