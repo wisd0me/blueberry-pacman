@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit && node benchmark/validate-motion.mjs && node benchmark/validate-hitstop.mjs && node benchmark/validate-scale.mjs && node benchmark/validate-eatpause.mjs && vite build",
     "preview": "vite preview"
   },
   "devDependencies": {

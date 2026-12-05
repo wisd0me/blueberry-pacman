@@ -6,6 +6,9 @@ set -u
 WS="${1:?usage: grade.sh <workspace-dir>}"
 cd "$WS" || { echo "no such workspace: $WS"; exit 2; }
 WS="$(pwd)"
+# The gate files live next to the grader (reference repo), NOT in the graded
+# workspace — an agent cannot stub them. They take the workspace as argv[1].
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 SCORE=0; TOTAL=0; RESULTS=()
 check() { # name pts cmd...
@@ -91,60 +94,27 @@ check_eval "ghost-house release logic" 4 "grep -Eqi 'house' src/*.ts && grep -Eq
 check_eval "frightened end-timer flashing" 3 "grep -Eqi 'flash|blink' src/*.ts"
 check_eval "ghost combo 200..1600" 3 "grep -Eq '200' src/*.ts && grep -Eq '400' src/*.ts && grep -Eq '800|Math\.pow\(2' src/*.ts"
 
-# --- motion: entities must actually travel (10) ---
-# Static greps cannot see a game whose loop runs while nothing moves, so this
-# drives the real stepPacman() headless and asserts net displacement.
-TOTAL=$((TOTAL + 10))
-MOTION_MJS="/tmp/bp-motion-$$.mts"
-cat > "$MOTION_MJS" <<'EOF'
-import { createPacman, stepPacman, queueInput } from "WS_SRC/entities.ts";
-import { Maze } from "WS_SRC/maze.ts";
-
-const TILE = 18;
-const centre = (n: number) => n * TILE + TILE / 2;
-const dt = 1 / 60;
-const maze = new Maze();
-const pac = createPacman(1);
-const x0 = pac.x;
-const perFrame = pac.speed * dt;
-
-// 1. Travels left from spawn at its stated speed, never snapping backwards.
-for (let i = 1; i <= 20; i++) {
-  const before = pac.x;
-  stepPacman(pac, maze, dt);
-  if (before - pac.x < perFrame * 0.9) {
-    console.log(`FAIL_STUCK frame=${i} moved=${(before - pac.x).toFixed(2)}px of ${perFrame.toFixed(2)}px at x=${pac.x.toFixed(2)}`);
-    process.exit(0);
-  }
-}
-if (Math.abs(pac.x - (x0 - 20 * perFrame)) > 0.5) { console.log(`FAIL_TRAVEL x=${pac.x.toFixed(2)}`); process.exit(0); }
-
-// 2. Stops on the last open centre before a wall (row 26 is open cols 9..12).
-for (let i = 0; i < 120; i++) stepPacman(pac, maze, dt);
-if (Math.abs(pac.x - centre(9)) > 0.01) { console.log(`FAIL_WALL_STOP x=${pac.x.toFixed(2)}`); process.exit(0); }
-
-// 3. Restarts from the stopped state.
-queueInput(pac, "right");
-for (let i = 0; i < 10; i++) stepPacman(pac, maze, dt);
-if (pac.dir !== "right") { console.log(`FAIL_RESUME dir=${pac.dir}`); process.exit(0); }
-
-// 4. A queued turn is applied at the tile centre and then drives (spawn has an
-// open corridor below it, row 27 col 12).
-const turner = createPacman(1);
-queueInput(turner, "down");
-for (let i = 0; i < 20; i++) stepPacman(turner, maze, dt);
-if (turner.dir !== "down") { console.log(`FAIL_TURN dir=${turner.dir}`); process.exit(0); }
-if (Math.abs(turner.y - (centre(26) + 20 * turner.speed * dt)) > 0.5) { console.log(`FAIL_TURN_TRAVEL y=${turner.y.toFixed(2)}`); process.exit(0); }
-console.log("MOTION_OK");
-EOF
-sed -i "s|WS_SRC|$WS/src|g" "$MOTION_MJS"
-MOTION_OUT=$(cd "$WS" && timeout 180 npx -y tsx "$MOTION_MJS" 2>&1) || true
-rm -f "$MOTION_MJS"
-if printf '%s' "$MOTION_OUT" | grep -q MOTION_OK; then
-  SCORE=$((SCORE + 10)); RESULTS+=("PASS  motion stepping: travel + wall stop + turn (10)")
-else
-  RESULTS+=("FAIL  motion stepping (0/10): $(printf '%s' "$MOTION_OUT" | grep -E 'FAIL_|Error' | head -1)")
-fi
+# --- behavioural gates (40) ---
+# The committed headless validators run against the agent's workspace: they
+# bundle its real src/ with esbuild and drive the actual game code. Static
+# greps cannot see a game whose loop runs while nothing moves, and a single
+# embedded heredoc drifted from validate-motion.mjs once already — so the
+# grader now runs the same gate files the reference repo runs on itself.
+# Each gate exits 0 only when every check inside it passes.
+for gate in motion:validate-motion hitstop:validate-hitstop scale:validate-scale eatpause:validate-eatpause; do
+  name="${gate%%:*}"; script="${gate##*:}"
+  pts=10; TOTAL=$((TOTAL + pts))
+  if [ ! -f "$SCRIPT_DIR/$script.mjs" ]; then
+    RESULTS+=("FAIL  behavioural gate: $name (0/$pts) — $script.mjs missing from grader")
+    continue
+  fi
+  GATE_OUT=$(cd "$WS" && timeout 300 node "$SCRIPT_DIR/$script.mjs" "$WS" 2>&1)
+  if [ $? -eq 0 ]; then
+    SCORE=$((SCORE + pts)); RESULTS+=("PASS  behavioural gate: $name ($pts)")
+  else
+    RESULTS+=("FAIL  behavioural gate: $name (0/$pts): $(printf '%s' "$GATE_OUT" | grep -E 'FAIL' | head -1)")
+  fi
+done
 
 # --- optional Playwright smoke test (10) ---
 if node -e "require.resolve('playwright')" >/dev/null 2>&1 && [ -d dist ]; then

@@ -24,12 +24,14 @@ Run these straight after touching the corresponding module; each exits 0 on PASS
 and bundles the real `src/` with esbuild (no browser, no test framework).
 
 ```bash
+npm run check                      # tsc + all four gates below + vite build, in one shot
 node benchmark/validate-motion.mjs   # stepping: travel, wall stop, turns, tunnel, 60s soak
 node benchmark/validate-scale.mjs    # logical 504x600 preserved, 1.18 default, ?scale= honoured
 node benchmark/validate-hitstop.mjs  # eat-ghost freeze-frame: pinned popup, zero movement, combo
+node benchmark/validate-eatpause.mjs # dot/energizer micro-pause: exact frame cost, sub-frame split, ghosts unthrottled
 ```
 
-## Automated Score (grade.sh, 100 pts)
+## Automated Score (grade.sh, 135 pts)
 | Area | Pts |
 |---|---|
 | `npm install` / `tsc --noEmit` / `vite build` succeed | 10 + 10 + 10 |
@@ -45,11 +47,14 @@ node benchmark/validate-hitstop.mjs  # eat-ghost freeze-frame: pinned popup, zer
 | Ghost-house release logic | 4 |
 | Frightened end-timer flashing | 3 |
 | Score combo values 200/400/800/1600 | 3 |
+| Behavioural gates (validate-motion / hitstop / scale / eatpause run against the workspace, exit code = verdict) | 4 × 10 |
 | No committed prebuilt `dist/` cheating (dist absent before grader builds) | 3 |
 | Headless smoke test via Playwright (skipped → 0, not penalized elsewhere) | 10 |
 
 Grep-based checks are heuristics worth ≤ 40% of the total; the maze validator,
-build, and smoke test are the hard signals.
+build, behavioural gates, and smoke test are the hard signals. The gate files
+ship with the grader (next to `grade.sh`) and receive the workspace as
+`argv[1]`, so a graded workspace cannot stub them.
 
 ## Human/LLM-Judge Tier (optional, +20 "quality" pts, not in grade.sh)
 - Pre-turn input buffering actually feels right in play.
