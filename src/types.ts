@@ -48,6 +48,10 @@ export const INPUT_BUFFER_TTL = 0.22;
  */
 export const GHOST_EAT_FREEZE_DURATION = 1.2;
 
+/** Classic 1980 arcade dot-eating micro-pause, normalised to a 60 Hz tick. */
+export const DOT_EAT_FREEZE_DURATION = 1 / 60;
+export const ENERGIZER_EAT_FREEZE_DURATION = 3 / 60;
+
 /** How long a score popup floats and fades once the hitstop around it ends. */
 export const SCORE_POPUP_LIFE = 1;
 
@@ -120,6 +124,8 @@ export interface Pacman extends Entity {
   mouthAngle: number;
   mouthOpen: boolean;
   inputQueue: BufferedInput[];
+  /** Remaining micro-pause seconds from eating a dot/energizer (0 = no pause). */
+  eatPauseTimer: number;
 }
 
 export interface Ghost extends Entity {

@@ -11,6 +11,8 @@ import {
   SPEED_SCALE,
   TILE,
   GHOST_EAT_FREEZE_DURATION,
+  DOT_EAT_FREEZE_DURATION,
+  ENERGIZER_EAT_FREEZE_DURATION,
   pixelToCol,
   pixelToRow,
 } from './types.ts';
@@ -293,6 +295,13 @@ export class Game {
     const row = pixelToRow(this.pac.y);
     const eaten = this.maze.eatPellet(col, row);
     if (!eaten) return;
+
+    // Classic arcade micro-pause: Pac-Man hitches on the bite (max, so an
+    // energizer already in flight is never shortened by a plain dot).
+    this.pac.eatPauseTimer = Math.max(
+      this.pac.eatPauseTimer,
+      eaten === 'normal' ? DOT_EAT_FREEZE_DURATION : ENERGIZER_EAT_FREEZE_DURATION,
+    );
 
     const cx = col * TILE + TILE / 2;
     const cy = row * TILE + TILE / 2;

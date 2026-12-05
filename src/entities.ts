@@ -31,6 +31,7 @@ export function createPacman(level: number = 1): Pacman {
     mouthAngle: 0.25,
     mouthOpen: true,
     inputQueue: [],
+    eatPauseTimer: 0,
   };
 }
 
@@ -294,7 +295,18 @@ export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
   }
   if (pac.dir === 'none') pac.mouthAngle = 0.22;
 
-  moveAlongGrid(pac, maze, dt, {
+  // Dot-eat micro-pause: shave this tick's movement without losing sub-frame
+  // precision across refresh rates. Input buffering and the mouth keep running
+  // at full dt; ghosts are never throttled by this.
+  let moveDt = dt;
+  if (pac.eatPauseTimer > 0) {
+    const consumed = Math.min(pac.eatPauseTimer, moveDt);
+    pac.eatPauseTimer -= consumed;
+    moveDt -= consumed;
+  }
+  if (moveDt <= 1e-6) return;
+
+  moveAlongGrid(pac, maze, moveDt, {
     canPassGate: false,
     cornering: true,
     onCenter: (col, row, corner) => {
