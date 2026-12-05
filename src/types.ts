@@ -20,6 +20,25 @@ export const DEFAULT_DISPLAY_SCALE = 1.18;
 export const SPEED_SCALE = 0.9;
 
 /**
+ * Arcade cornering windows, in logical px around the centre of the junction
+ * Pac-Man is heading for (ghosts ignore them and still turn on the centre).
+ *
+ *  - PRE:  a buffered perpendicular turn starts here as a diagonal cut across
+ *          the corner — 3 px on the original 8 px tile, so 0.375 of ours.
+ *  - POST: a turn pressed this late still snaps back onto the centre instead of
+ *          costing the player a whole tile.
+ */
+export const CORNER_PRE_WINDOW = TILE * 0.375;
+export const CORNER_POST_WINDOW = TILE * 0.32;
+
+/**
+ * How long a buffered turn survives without executing (~220 ms, about 1.5
+ * tiles of travel). Long enough to cover the corner windows, short enough that
+ * a key mashed in a straight corridor cannot hijack a junction much later.
+ */
+export const INPUT_BUFFER_TTL = 0.22;
+
+/**
  * Hitstop length, in seconds, when Pac-Man eats a frightened ghost.
  *
  * Entity movement, the ghost-house/AI timers and the score popups all hold
@@ -84,12 +103,23 @@ export interface Entity {
   y: number;
   dir: Direction;
   speed: number;
+  /**
+   * Set while a diagonal corner cut is still dragging the old axis onto the new
+   * corridor's centreline (Pac-Man only; ghosts never have one).
+   */
+  cornerLane?: Vec2 | null;
+}
+
+/** A turn the player buffered, plus the time left before it is dropped. */
+export interface BufferedInput {
+  dir: Direction;
+  ttl: number;
 }
 
 export interface Pacman extends Entity {
   mouthAngle: number;
   mouthOpen: boolean;
-  inputQueue: Direction[];
+  inputQueue: BufferedInput[];
 }
 
 export interface Ghost extends Entity {

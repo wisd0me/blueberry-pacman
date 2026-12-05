@@ -28,7 +28,7 @@ const GATE = '-';
 
 /* ------------------------------- bundling -------------------------------- */
 
-function loadModules() {
+function loadModules(transform) {
   for (const f of ['entities.ts', 'ghostAI.ts', 'maze.ts', 'types.ts']) {
     if (!fs.existsSync(src(f))) {
       console.error(`FAIL  missing src/${f} — run this gate right after writing entities.ts + ghostAI.ts`);
@@ -36,14 +36,22 @@ function loadModules() {
     }
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-motion-'));
+  // With a transform, bundle a patched copy of src/ (used to prove that
+  // zeroing the corner windows restores strict centre-only turning).
+  const srcDir = path.join(dir, 'src');
+  fs.mkdirSync(srcDir);
+  for (const f of ['entities.ts', 'ghostAI.ts', 'maze.ts', 'types.ts']) {
+    const text = fs.readFileSync(src(f), 'utf8');
+    fs.writeFileSync(path.join(srcDir, f), transform ? transform(text, f) : text);
+  }
   const entry = path.join(dir, 'entry.ts');
   fs.writeFileSync(
     entry,
     [
-      `export * as E from ${JSON.stringify(src('entities.ts'))};`,
-      `export * as A from ${JSON.stringify(src('ghostAI.ts'))};`,
-      `export * as M from ${JSON.stringify(src('maze.ts'))};`,
-      `export * as T from ${JSON.stringify(src('types.ts'))};`,
+      `export * as E from ${JSON.stringify(path.join(srcDir, 'entities.ts'))};`,
+      `export * as A from ${JSON.stringify(path.join(srcDir, 'ghostAI.ts'))};`,
+      `export * as M from ${JSON.stringify(path.join(srcDir, 'maze.ts'))};`,
+      `export * as T from ${JSON.stringify(path.join(srcDir, 'types.ts'))};`,
     ].join('\n'),
   );
   const out = path.join(dir, 'bundle.mjs');
@@ -74,6 +82,15 @@ function assertNear(actual, expected, tol, what) {
     throw new Error(`${what}: got ${actual.toFixed(2)}, expected ${expected.toFixed(2)} ±${tol}`);
   }
 }
+async function checkAsync(name, fn) {
+  try {
+    const detail = await fn();
+    results.push(`PASS  ${name}${detail ? ` — ${detail}` : ''}`);
+  } catch (err) {
+    failed++;
+    results.push(`FAIL  ${name} — ${err.message}`);
+  }
+}
 
 /* --------------------------------- checks -------------------------------- */
 
@@ -81,7 +98,7 @@ const { E, A, M, T } = await loadModules();
 const { createPacman, createGhost, stepPacman, stepGhost, queueInput, canGo } = E;
 const Maze = M.default ?? M.Maze; // maze.ts default-exports the class
 const { GhostAI } = A;
-const { pixelToCol, pixelToRow } = T;
+const { pixelToCol, pixelToRow, CORNER_PRE_WINDOW, CORNER_POST_WINDOW, INPUT_BUFFER_TTL } = T;
 
 const center = (c) => c * TILE + TILE / 2;
 const step = 1 / 60;
@@ -199,9 +216,214 @@ check('60s soak: ghosts roam, nobody stalls or clips', () => {
   return `eaten=${eaten}, ghost samples=${samples}, stalls=0`;
 });
 
-/* --------------------------------- report -------------------------------- */
+/* ------------------------------- cornering ------------------------------- */
+// Row 29 is open cols 1..26; row 28 above it is wall except cols 1, 12, 15, 26.
+// So a rightward trip along row 29 can only turn up at col 12, then col 15.
+const ROW = 29;
+const JUNCTION = 12;
+const NEXT_JUNCTION = 15;
 
-console.log(`== motion validation: ${root} ==`);
-for (const r of results) console.log(r);
-console.log(failed ? `\nMOTION VALIDATION FAILED (${failed} check${failed > 1 ? 's' : ''})` : '\nMOTION VALIDATION PASS');
-process.exit(failed ? 1 : 0);
+/** Open tiles directly above (col, row) — bounded, never walks off the grid. */
+const openUp = (m, col, row) => {
+  let n = 0;
+  while (n < row && m.tileAt(col, row - 1 - n) !== WALL) n++;
+  return n;
+};
+
+/**
+ * Step Pac-Man while policing the invariants that must hold while he corners:
+ * never inside a wall, never teleported, and never more than one frame of
+ * travel per axis (a corner cut moves on both axes, so the Euclidean cap is
+ * speed*dt*sqrt2 — anything more means a tile was skipped).
+ */
+const travel = (pac, m, frames, perFrame, what, onFrame, stepFn = stepPacman) => {
+  const cap = perFrame * Math.SQRT2 + 1e-6;
+  for (let i = 0; i < frames; i++) {
+    const before = { x: pac.x, y: pac.y };
+    stepFn(pac, m, step);
+    if (inWall(m, pac)) {
+      throw new Error(`${what}: inside a wall at (${pac.x.toFixed(2)},${pac.y.toFixed(2)})`);
+    }
+    const jumped = Math.hypot(pac.x - before.x, pac.y - before.y);
+    if (jumped > cap) {
+      throw new Error(`${what}: moved ${jumped.toFixed(2)}px in one frame (cap ${cap.toFixed(2)}) — skipped a tile`);
+    }
+    if (onFrame) onFrame(i);
+  }
+};
+
+// 7. Pre-window cornering: the buffered turn fires CORNER_PRE_WINDOW px before
+//    the junction centre, cuts the corner, and lands dead centre of the exit.
+check('cornering: pre-window turn fires early and cuts the corner', () => {
+  const m = new Maze();
+  const pac = createPacman(1);
+  pac.x = center(JUNCTION) - TILE; pac.y = center(ROW); pac.dir = 'right';
+  queueInput(pac, 'up');
+  const perFrame = pac.speed * step;
+  // The window is sampled at frame boundaries, so the turn lands on the first
+  // frame that *starts* inside it.
+  const fireFrame = (() => { let k = 0; while (center(JUNCTION) - (pac.x + k * perFrame) > CORNER_PRE_WINDOW) k++; return k + 1; })();
+  const strictFrame = Math.ceil(TILE / perFrame);
+  if (fireFrame >= strictFrame) throw new Error('pre window is too small to observe at this frame rate');
+
+  let firedAt = -1;
+  travel(pac, m, strictFrame + 30, perFrame, 'pac cornering', (i) => {
+    if (firedAt < 0 && pac.dir === 'up') firedAt = i + 1;
+  });
+  if (firedAt === -1) throw new Error('buffered turn never executed');
+  if (firedAt > fireFrame) {
+    throw new Error(`turn fired on frame ${firedAt}, expected ${fireFrame} `
+      + `(pre window ${CORNER_PRE_WINDOW}px; frame ${strictFrame} is the strict centre) — cornering is off`);
+  }
+  assertNear(pac.x, center(JUNCTION), 0.01, 'x after the cut — must be dead centre of the exit corridor');
+  return `turned frame ${firedAt} (strict centre = ${strictFrame}), x=${pac.x.toFixed(1)}`;
+});
+
+// 8. Spec test (a): same speed, same start — the corner cutter must beat a
+//    ghost that is forced to turn on the strict centre, by a sane margin.
+check('cornering: the cut gains ground on strict centre turning (no free speed)', () => {
+  const m = new Maze();
+  const perFrame = createPacman(1).speed * step;
+  const frames = Math.floor((openUp(m, JUNCTION, ROW) * TILE - 4) / perFrame);
+  if (frames < 10) throw new Error('test corridor above the junction is too short');
+
+  const pac = createPacman(1);
+  const ghost = createGhost('blinky', 'chase');
+  ghost.speed = pac.speed; // level the playing field: only the cornering may differ
+  for (const e of [pac, ghost]) { e.x = center(JUNCTION) - TILE; e.y = center(ROW); e.dir = 'right'; }
+  queueInput(pac, 'up'); // one tile out is inside the buffer TTL
+
+  travel(pac, m, frames, perFrame, 'pac race');
+  for (let i = 0; i < frames; i++) {
+    const before = { x: ghost.x, y: ghost.y };
+    stepGhost(ghost, m, step, false, () => 'up'); // ghosts turn on the centre only
+    if (inWall(m, ghost)) throw new Error(`ghost inside a wall at (${ghost.x.toFixed(2)},${ghost.y.toFixed(2)})`);
+    if (Math.hypot(ghost.x - before.x, ghost.y - before.y) > perFrame + 1e-6) {
+      throw new Error('ghost moved diagonally — cornering must stay Pac-Man-only');
+    }
+  }
+  assertNear(pac.x, center(JUNCTION), 0.01, 'pac x');
+  assertNear(ghost.x, center(JUNCTION), 0.01, 'ghost x');
+  const gain = ghost.y - pac.y;
+  if (gain < 3) throw new Error(`corner cut gained only ${gain.toFixed(2)}px — it is not really cutting`);
+  if (gain > 14) throw new Error(`corner cut gained ${gain.toFixed(2)}px — that is free speed, not cornering`);
+  return `${frames} frames, gain ${gain.toFixed(2)}px (pac y=${pac.y.toFixed(1)} vs ghost y=${ghost.y.toFixed(1)})`;
+});
+
+// 9. Spec test (b): a turn pressed just AFTER the junction still snaps back onto
+//    the centre; pressed beyond the post window, the junction is legitimately missed.
+check('cornering: late input snaps back, beyond the post window it is a miss', () => {
+  const m = new Maze();
+  const perFrame = createPacman(1).speed * step;
+
+  const early = createPacman(1);
+  early.x = center(JUNCTION) + 2; early.y = center(ROW); early.dir = 'right';
+  queueInput(early, 'up');
+  stepPacman(early, m, step);
+  if (early.dir !== 'up') {
+    throw new Error(`dir=${early.dir}: a turn 2px past the centre (post window ${CORNER_POST_WINDOW}px) was dropped`);
+  }
+  assertNear(early.x, center(JUNCTION), 1e-9, 'x after snapping back into the side corridor');
+  if (early.y >= center(ROW)) throw new Error('snapped the direction but never moved up');
+
+  const late = createPacman(1);
+  late.x = center(JUNCTION) + CORNER_POST_WINDOW + 3; late.y = center(ROW); late.dir = 'right';
+  queueInput(late, 'up');
+  travel(late, m, 4, perFrame, 'pac past the post window');
+  if (late.dir !== 'right') throw new Error('turned at a junction it should have missed');
+
+  // Ask again in time for the next junction (inside the buffer TTL).
+  let guard = 0;
+  while (late.x < center(NEXT_JUNCTION) - TILE && guard++ < 60) stepPacman(late, m, step);
+  if (guard >= 60) throw new Error('never reached the next junction');
+  queueInput(late, 'up');
+  travel(late, m, 15, perFrame, 'pac to the next junction');
+  if (late.dir !== 'up') throw new Error(`never turned at col ${NEXT_JUNCTION} (dir=${late.dir})`);
+  assertNear(late.x, center(NEXT_JUNCTION), 0.01, `x — must hold col ${NEXT_JUNCTION}`);
+  return `snap ok, miss ok, next junction col=${NEXT_JUNCTION}`;
+});
+
+// 10. Ghosts stay strictly orthogonal: no turn before the centre, exact snap.
+check('cornering: ghosts stay strictly orthogonal (no pre-window turn)', () => {
+  const m = new Maze();
+  const g = createGhost('blinky', 'chase');
+  g.x = center(5); g.y = center(ROW); g.dir = 'right';
+  const perFrame = g.speed * step;
+  const strictFrame = Math.ceil((center(JUNCTION) - center(5)) / perFrame);
+  let firedAt = -1;
+  for (let i = 0; i < strictFrame + 20; i++) {
+    const before = { x: g.x, y: g.y };
+    stepGhost(g, m, step, false, () => 'up');
+    if (inWall(m, g)) throw new Error(`ghost inside a wall at (${g.x.toFixed(2)},${g.y.toFixed(2)})`);
+    if (Math.hypot(g.x - before.x, g.y - before.y) > perFrame + 1e-6) {
+      throw new Error(`frame ${i}: ghost moved diagonally — cornering leaked into ghost movement`);
+    }
+    if (firedAt < 0 && g.dir === 'up') firedAt = i + 1;
+  }
+  if (firedAt !== strictFrame) throw new Error(`ghost turned on frame ${firedAt}, expected ${strictFrame}`);
+  assertNear(g.x, center(JUNCTION), 1e-9, 'ghost x after turning — must be exactly on the centre');
+  return `ghost turned on frame ${firedAt}, exactly on the centre`;
+});
+
+// 11. Input buffer TTL: a blocked turn survives the corridor (it must not be
+//     cleared just because it is blocked *here*), but never hijacks a much
+//     later junction once it has expired.
+check('input buffer: blocked turn is kept briefly, then expires', () => {
+  const m = new Maze();
+  const pac = createPacman(1);
+  pac.x = center(5); pac.y = center(ROW); pac.dir = 'right';
+  const perFrame = pac.speed * step;
+  if (!(INPUT_BUFFER_TTL > 0.1 && INPUT_BUFFER_TTL < 0.4)) {
+    throw new Error(`INPUT_BUFFER_TTL=${INPUT_BUFFER_TTL}s is outside the ~220ms envelope`);
+  }
+  queueInput(pac, 'up'); // row 28 is wall from col 2..11, so this is blocked for a while
+
+  travel(pac, m, 6, perFrame, 'pac early corridor');
+  if (pac.inputQueue.length !== 1) {
+    throw new Error(`buffered turn was dropped after ${(6 * step * 1000).toFixed(0)}ms — TTL is too short to reach the corner windows`);
+  }
+  travel(pac, m, 14, perFrame, 'pac mid corridor'); // ~333ms total
+  if (pac.inputQueue.length !== 0) {
+    throw new Error(`stale turn still buffered after ${(20 * step * 1000).toFixed(0)}ms — TTL is not expiring`);
+  }
+  travel(pac, m, 130, perFrame, 'pac past both junctions'); // well past cols 12 and 15
+  if (pac.dir !== 'right') {
+    throw new Error(`expired input hijacked a later junction (dir=${pac.dir} at col ${pixelToCol(pac.x)})`);
+  }
+  return `kept at ${(6 * step * 1000).toFixed(0)}ms, gone by ${(20 * step * 1000).toFixed(0)}ms, no hijack`;
+});
+
+// 12. Regression guard: with both windows zeroed, turning is frame-for-frame
+//     identical to strict centre-only turning.
+await checkAsync('cornering: PRE/POST = 0 restores strict centre turning', async () => {
+  const zero = (s) => s
+    .replace(/CORNER_PRE_WINDOW\s*=\s*[^;]+/, 'CORNER_PRE_WINDOW = 0')
+    .replace(/CORNER_POST_WINDOW\s*=\s*[^;]+/, 'CORNER_POST_WINDOW = 0');
+  const mods = await loadModules(zero);
+  if (mods.T.CORNER_PRE_WINDOW !== 0 || mods.T.CORNER_POST_WINDOW !== 0) {
+    throw new Error('failed to patch the bundle — corner windows are not zeroed');
+  }
+  const m = new (mods.M.default ?? mods.M.Maze)();
+  const pac = mods.E.createPacman(1);
+  pac.x = center(JUNCTION) - TILE; pac.y = center(ROW); pac.dir = 'right';
+  mods.E.queueInput(pac, 'up');
+  const perFrame = pac.speed * step;
+  const strictFrame = Math.ceil(TILE / perFrame);
+  let firedAt = -1;
+  travel(pac, m, strictFrame + 25, perFrame, 'pac strict', (i) => {
+    if (firedAt < 0 && pac.dir === 'up') firedAt = i + 1;
+  }, mods.E.stepPacman); // the patched bundle's own stepper — its windows are the point
+  if (firedAt !== strictFrame) {
+    throw new Error(`with windows zeroed the turn fired on frame ${firedAt}, expected exactly ${strictFrame}`);
+  }
+  return `strict turning restored (frame ${strictFrame})`;
+});
+
+if (failed === 0) {
+  console.log('validate-motion: PASS');
+  for (const line of results) console.log('  ' + line);
+} else {
+  console.log(`validate-motion: FAIL (${failed} failing of ${results.length})`);
+  for (const line of results) console.log('  ' + line);
+  process.exit(1);
+}
