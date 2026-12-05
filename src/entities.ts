@@ -284,7 +284,7 @@ export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
   ageInputBuffer(pac, dt);
 
   // Mouth animation
-  const swing = 9 * SPEED_SCALE * dt;
+  const swing = 9 * SPEED_SCALE * dt * 0.7; // 30% slower jaw animation
   if (pac.mouthOpen) {
     pac.mouthAngle += swing;
     if (pac.mouthAngle >= 0.32) pac.mouthOpen = false;
