@@ -266,8 +266,11 @@ const frame = (n = 1) => {
   for (let i = 0; i < n; i++) game.frame(STEP);
 };
 
+/** The gates' single read view: every internal comes through this contract. */
+const snap = () => game.debugSnapshot();
+
 const parkGhosts = () => {
-  for (const g of game.ghosts) {
+  for (const g of snap().ghosts) {
     g.mode = 'house';
     g.houseTimer = 999;
   }
@@ -275,16 +278,16 @@ const parkGhosts = () => {
 
 // 7. The real Game arms the dot pause the frame a blueberry goes down.
 check('Game arms the dot pause on eat', () => {
-  for (let i = 0; i < 150 && game.state !== 'playing'; i++) frame();
-  assert(game.state === 'playing', `still ${game.state} after READY`);
+  for (let i = 0; i < 150 && snap().state !== 'playing'; i++) frame();
+  assert(snap().state === 'playing', `still ${snap().state} after READY`);
   parkGhosts();
-  const p = game.pac;
+  const p = snap().pac;
   p.x = center(26);
   p.y = center(ROW);
   p.dir = 'none'; // stand still so exactly one pellet is in play
-  const before = game.maze.remaining;
+  const before = snap().maze.remaining;
   frame();
-  assert(game.maze.remaining === before - 1, 'pacman standing on a blueberry did not eat it');
+  assert(snap().maze.remaining === before - 1, 'pacman standing on a blueberry did not eat it');
   assertNear(p.eatPauseTimer, DOT_EAT_FREEZE_DURATION, 1e-9, 'eatPauseTimer right after eating a dot');
   return `timer=${p.eatPauseTimer.toFixed(5)}s after a ${10}-point bite`;
 });
@@ -292,25 +295,24 @@ check('Game arms the dot pause on eat', () => {
 // 8. The real Game arms the longer energizer pause (and the fright wave).
 check('Game arms the energizer pause on eat', () => {
   parkGhosts();
-  const p = game.pac;
+  const p = snap().pac;
   p.x = center(1); // row 23 col 1 is a super-blueberry in the reference layout
   p.y = center(23);
   p.dir = 'none';
-  assert(game.maze.grid[23][1] === 'o', 'the reference layout moved its energizer');
-  const before = game.maze.remaining;
+  assert(snap().maze.grid[23][1] === 'o', 'the reference layout moved its energizer');
+  const before = snap().maze.remaining;
   frame();
-  assert(game.maze.remaining === before - 1, 'pacman standing on an energizer did not eat it');
+  assert(snap().maze.remaining === before - 1, 'pacman standing on an energizer did not eat it');
   assertNear(p.eatPauseTimer, ENERGIZER_EAT_FREEZE_DURATION, 1e-9, 'eatPauseTimer right after an energizer');
   return `timer=${p.eatPauseTimer.toFixed(5)}s, ghosts frightened`;
 });
 
 // 9. resetPositions (READY / life loss / level up funnel through it) clears it.
 check('resetPositions clears a pending eat pause', () => {
-  const p = game.pac;
-  p.eatPauseTimer = 0.5; // pretend a pause is mid-flight
+  snap().pac.eatPauseTimer = 0.5; // pretend a pause is mid-flight
   game.resetPositions();
-  assert(game.pac.eatPauseTimer === 0, `eatPauseTimer survived reset: ${game.pac.eatPauseTimer}`);
-  assert(game.state === 'ready', `state=${game.state}, expected ready`);
+  assert(snap().pac.eatPauseTimer === 0, `eatPauseTimer survived reset: ${snap().pac.eatPauseTimer}`);
+  assert(snap().state === 'ready', `state=${snap().state}, expected ready`);
   return 'timer=0, state=ready';
 });
 

@@ -476,6 +476,51 @@ export class Game {
     });
   }
 
+  /**
+   * Read view of the internals the headless benchmark gates assert on
+   * (benchmark/validate-hitstop.mjs, validate-eatpause.mjs). TS `private`
+   * is compile-time only, but hand-reaching into fields couples every gate
+   * to internal naming; this accessor is the documented contract instead.
+   * The object values are LIVE references — the gates drive the same
+   * instances the game steps and may mutate entity fields (ghost mode /
+   * timers) directly. `resetPositions()` stays callable for the same
+   * reason: it is a stable lifecycle entry point the reset semantics are
+   * tested through.
+   */
+  debugSnapshot(): {
+    state: GameState;
+    score: number;
+    lives: number;
+    level: number;
+    time: number;
+    freezeTimer: number;
+    frozenGhost: GhostName | null;
+    readyTimer: number;
+    pac: Pacman;
+    ghosts: Ghost[];
+    popups: ScorePopup[];
+    particles: Particle[];
+    maze: Maze;
+    ai: GhostAI;
+  } {
+    return {
+      state: this.state,
+      score: this.score,
+      lives: this.lives,
+      level: this.level,
+      time: this.time,
+      freezeTimer: this.freezeTimer,
+      frozenGhost: this.frozenGhost,
+      readyTimer: this.readyTimer,
+      pac: this.pac,
+      ghosts: this.ghosts,
+      popups: this.popups,
+      particles: this.particles,
+      maze: this.maze,
+      ai: this.ai,
+    };
+  }
+
   destroy(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     this.audio.stopSiren();
