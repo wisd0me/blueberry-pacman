@@ -322,6 +322,44 @@ check('resetPositions clears a pending eat pause', () => {
   return 'timer=0, state=ready';
 });
 
+// 10. Regression: a ghost touching Pac-Man on the exact frame the LAST
+//     blueberry goes down used to override levelComplete with 'dying' — and
+//     the death path respawns into the same, now-empty, unclearable maze.
+//     The level clear must win, always.
+check('a collision on the last-dot frame cannot override levelComplete', () => {
+  game.startGame();
+  for (let i = 0; i < 150 && snap().state !== 'playing'; i++) frame();
+  assert(snap().state === 'playing', `still ${snap().state} after READY`);
+  // Leave exactly one pellet, under Pac-Man; everything else is declared eaten.
+  const p = snap().pac;
+  p.x = center(12);
+  p.y = center(26);
+  p.dir = 'none';
+  const m = snap().maze;
+  assert(m.grid[26][12] === '.', 'reference layout moved the pellet under pac');
+  // Physically strip every other pellet (eatPellet recounts from the grid, so
+  // poking `remaining` directly would be undone on the next bite).
+  m.grid = m.grid.map((row, r) =>
+    row.map((ch, c) => ((ch === '.' || ch === 'o') && !(r === 26 && c === 12) ? ' ' : ch)),
+  );
+  m.recount();
+  assert(m.remaining === 1, `strip failed, remaining=${m.remaining}`);
+  // A lethal ghost parked exactly on top: collision is true the same frame.
+  const blinky = snap().ghosts[0];
+  blinky.mode = 'chase';
+  blinky.x = p.x;
+  blinky.y = p.y;
+  const livesBefore = snap().lives;
+  frame();
+  assert(snap().state === 'levelComplete', `state=${snap().state} — the collision stomped the level clear`);
+  assert(snap().lives === livesBefore, `lives dropped ${livesBefore} -> ${snap().lives} on a cleared level`);
+  // And the level actually advances (pre-fix this branch never ran).
+  frame(Math.ceil(2.2 / STEP) + 5);
+  assert(snap().level === 2, `level=${snap().level} after LEVEL_COMPLETE_DURATION`);
+  assert(snap().state === 'ready', `state=${snap().state}, expected ready on level 2`);
+  return 'last dot beats collision; level advances with lives intact';
+});
+
 /* -------------------------------- verdict -------------------------------- */
 
 if (failed === 0) {

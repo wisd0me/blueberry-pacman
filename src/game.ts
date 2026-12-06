@@ -289,6 +289,12 @@ export class Game {
 
     stepPacman(this.pac, this.maze, dt);
     this.handlePellets();
+    // Eating the LAST blueberry flips the state to levelComplete right here.
+    // The rest of this tick must not run: a ghost standing on Pac-Man used to
+    // collide in handleCollisions the very same frame, overriding the level
+    // clear with 'dying' — and the death path respawns WITHOUT resetting the
+    // maze, dropping the player into an empty, permanently unclearable board.
+    if (this.state !== 'playing') return;
 
     const blinky = this.ghosts[0];
     for (const g of this.ghosts) {
