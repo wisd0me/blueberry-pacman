@@ -18,7 +18,7 @@ import {
   pixelToRow,
   wrapCol,
 } from './types.ts';
-import { Maze } from './maze.ts';
+import { Maze, GHOST_HOUSE } from './maze.ts';
 
 const MAX_INPUT = 2;
 
@@ -37,10 +37,10 @@ export function createPacman(level: number = 1): Pacman {
 }
 
 const GHOST_SPAWNS: Record<GhostName, { col: number; row: number; scatter: { x: number; y: number } }> = {
-  blinky: { col: 13, row: 11, scatter: { x: 25, y: 0 } },
-  pinky: { col: 13, row: 15, scatter: { x: 2, y: 0 } },
-  inky: { col: 11, row: 15, scatter: { x: 27, y: 30 } },
-  clyde: { col: 15, row: 15, scatter: { x: 0, y: 30 } },
+  blinky: { col: GHOST_HOUSE.doorCol, row: GHOST_HOUSE.exitRow, scatter: { x: 25, y: 0 } },
+  pinky: { col: GHOST_HOUSE.doorCol, row: GHOST_HOUSE.insideRow, scatter: { x: 2, y: 0 } },
+  inky: { col: GHOST_HOUSE.doorCol - 2, row: GHOST_HOUSE.insideRow, scatter: { x: 27, y: 30 } },
+  clyde: { col: GHOST_HOUSE.doorCol + 2, row: GHOST_HOUSE.insideRow, scatter: { x: 0, y: 30 } },
 };
 
 export function createGhost(name: GhostName, mode: Ghost['mode'] = 'house'): Ghost {
@@ -49,6 +49,9 @@ export function createGhost(name: GhostName, mode: Ghost['mode'] = 'house'): Gho
     x: spawn.col * TILE + TILE / 2,
     y: spawn.row * TILE + TILE / 2,
     dir: 'up',
+    // Game.updateGhost overwrites this every playing tick, but the headless
+    // gates step ghosts directly — a sane non-zero default is part of the
+    // constructor contract.
     speed: 88,
     name,
     mode,

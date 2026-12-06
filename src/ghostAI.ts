@@ -3,11 +3,10 @@ import {
   DIR_VECTORS,
   Ghost,
   Pacman,
-  TILE,
   pixelToCol,
   pixelToRow,
 } from './types.ts';
-import { Maze } from './maze.ts';
+import { Maze, GHOST_HOUSE } from './maze.ts';
 import { canGo } from './entities.ts';
 
 export type GlobalMode = 'scatter' | 'chase';
@@ -107,7 +106,7 @@ export class GhostAI {
     const canGate = ghost.mode === 'eaten';
 
     if (ghost.mode === 'eaten') {
-      return this.stepToward(ghost, maze, col, row, { x: 13, y: 15 }, true);
+      return this.stepToward(ghost, maze, col, row, { x: GHOST_HOUSE.doorCol, y: GHOST_HOUSE.insideRow }, true);
     }
 
     if (ghost.reversePending) {
@@ -170,8 +169,4 @@ function opposite(d: Direction): Direction {
     case 'right': return 'left';
     default: return 'none';
   }
-}
-
-export function tileCenterPx(col: number, row: number): { x: number; y: number } {
-  return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
 }

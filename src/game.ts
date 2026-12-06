@@ -16,7 +16,7 @@ import {
   pixelToCol,
   pixelToRow,
 } from './types.ts';
-import { Maze } from './maze.ts';
+import { Maze, GHOST_HOUSE } from './maze.ts';
 import { AudioEngine } from './audio.ts';
 import { GhostAI } from './ghostAI.ts';
 import {
@@ -335,7 +335,7 @@ export class Game {
   private updateGhost(g: Ghost, dt: number, blinky: Ghost): void {
     if (g.mode === 'house') {
       g.houseTimer -= dt;
-      const baseY = 15 * TILE + TILE / 2;
+      const baseY = GHOST_HOUSE.insideRow * TILE + TILE / 2;
       g.y = baseY + Math.sin(this.time * 3.2 + g.wigglePhase) * 3.2;
       g.wigglePhase += dt * 2 * SPEED_SCALE;
       if (g.houseTimer <= 0) {
@@ -345,8 +345,8 @@ export class Game {
     }
 
     if (g.mode === 'leaving') {
-      const targetX = 13 * TILE + TILE / 2;
-      const exitY = 11 * TILE + TILE / 2;
+      const targetX = GHOST_HOUSE.doorCol * TILE + TILE / 2;
+      const exitY = GHOST_HOUSE.exitRow * TILE + TILE / 2;
       const speed = 80 * SPEED_SCALE;
       if (Math.abs(g.x - targetX) > 1) {
         g.x += Math.sign(targetX - g.x) * Math.min(speed * dt, Math.abs(g.x - targetX));
@@ -380,7 +380,11 @@ export class Game {
     );
 
     // Eaten eyes reached the house -> revive
-    if (g.mode === 'eaten' && pixelToCol(g.x) === 13 && pixelToRow(g.y) === 15) {
+    if (
+      g.mode === 'eaten' &&
+      pixelToCol(g.x) === GHOST_HOUSE.doorCol &&
+      pixelToRow(g.y) === GHOST_HOUSE.insideRow
+    ) {
       g.mode = 'leaving';
     }
   }

@@ -170,10 +170,6 @@ export interface HudData {
   level: number;
 }
 
-export function tileCenter(col: number, row: number): Vec2 {
-  return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
-}
-
 export function pixelToCol(x: number): number {
   return Math.floor(x / TILE);
 }

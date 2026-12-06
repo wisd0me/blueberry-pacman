@@ -101,12 +101,6 @@ export class AudioEngine {
     notes.forEach((f, i) => this.blip('square', f, f, 0.16, 0.18, i * 0.13));
   }
 
-  /** Short chirp when eating fruit-less events like ghost eyes reaching home. */
-  extraLife(): void {
-    this.blip('square', 880, 880, 0.1, 0.2, 0);
-    this.blip('square', 1320, 1320, 0.15, 0.2, 0.1);
-  }
-
   /** Start the looping background siren. intensity 0..1 raises pitch. */
   startSiren(intensity: number = 0.4): void {
     if (!this.ctx || !this.master) return;
