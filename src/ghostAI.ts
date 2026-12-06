@@ -72,7 +72,10 @@ export class GhostAI {
 
     const pc = pixelToCol(pac.x);
     const pr = pixelToRow(pac.y);
-    const pv = DIR_VECTORS[pac.dir === 'none' ? 'left' : pac.dir];
+    // dir is 'none' only before the first input; `facing` is what Pac-Man is
+    // actually pointed at (the phantom 'left' used to pull Pinky/Inky's aim
+    // sideways while he sat still at spawn).
+    const pv = DIR_VECTORS[pac.dir === 'none' ? pac.facing : pac.dir];
 
     switch (ghost.name) {
       case 'blinky':
