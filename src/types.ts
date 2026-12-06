@@ -137,8 +137,6 @@ export interface Pacman extends Entity {
 export interface Ghost extends Entity {
   name: GhostName;
   mode: GhostMode;
-  /** Ticks remaining before frightened mode ends (shared timer mirrored here for blinking logic). */
-  frightTimer: number;
   houseTimer: number;
   scatterTarget: Vec2;
   reversePending: boolean;

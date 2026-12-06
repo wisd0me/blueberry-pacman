@@ -55,7 +55,6 @@ export function createGhost(name: GhostName, mode: Ghost['mode'] = 'house'): Gho
     speed: 88,
     name,
     mode,
-    frightTimer: 0,
     houseTimer: 0,
     scatterTarget: spawn.scatter,
     reversePending: false,
