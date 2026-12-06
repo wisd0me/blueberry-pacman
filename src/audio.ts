@@ -1,11 +1,36 @@
 /**
+ * Mute survives reloads: "I don't want sound" is a player preference, not a
+ * per-session accident. The autoplay policy still gates the AudioContext
+ * itself — a restored-muted engine simply never makes sound once unlocked,
+ * and the HUD button boots pre-labelled UNMUTE (main.ts syncs it).
+ * Storage access is wrapped: private-mode browsers throw on touch.
+ */
+const MUTE_KEY = 'blueberry-pacman-muted';
+
+function loadPersistedMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    /* storage unavailable — the toggle still works for this session */
+  }
+}
+
+/**
  * Procedural Web Audio API synthesizer. Zero assets.
  * All sounds are generated with oscillators + gain envelopes.
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private muted: boolean = false;
+  private muted: boolean = loadPersistedMuted();
 
   // Siren state
   private sirenOsc: OscillatorNode | null = null;
@@ -30,6 +55,7 @@ export class AudioEngine {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    persistMuted(this.muted);
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : 0.35, this.ctx.currentTime, 0.02);
     }

@@ -32,6 +32,9 @@ function main(): void {
       if (muteBtn) muteBtn.textContent = muted ? 'UNMUTE' : 'MUTE';
     },
   });
+  // The engine may boot muted (persisted preference) — reflect that on the
+  // button now; no toggle event fires for an initial state.
+  if (muteBtn && audio.isMuted) muteBtn.textContent = 'UNMUTE';
 
   const unlock = (): void => {
     audio.unlock();

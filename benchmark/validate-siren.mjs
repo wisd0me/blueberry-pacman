@@ -18,7 +18,8 @@
  *   - pause stops it, resume restarts it;
  *   - holding P (key repeat) toggles pause exactly once;
  *   - paused freezes the world clock (time, particles, popups);
- *   - READY pre-arm ignores spawn directions that face a wall.
+ *   - READY pre-arm ignores spawn directions that face a wall;
+ *   - the mute preference survives a reload (persisted via localStorage).
  * Exit code 0 = PASS.
  */
 import { execFileSync } from 'node:child_process';
@@ -122,12 +123,17 @@ function makeEnv() {
     removeEventListener() {},
     AudioContext: audioCtxCtor,
   };
-  globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => void store.set(k, String(v)),
+    removeItem: (k) => void store.delete(k),
+  };
 
   const press = (key, repeat = false) => {
     for (const h of keyHandlers) h({ key, repeat, preventDefault() {} });
   };
-  return { canvas, press };
+  return { canvas, press, storage: store };
 }
 
 /* ----------------------------- check plumbing ---------------------------- */
@@ -288,6 +294,22 @@ check('READY pre-arm ignores wall-blocked spawn directions', () => {
   // ~30 live frames of leftward travel, minus the dot micro-hitches on the way.
   assert(p.x < x0 - 20, `pac did not launch left: x=${p.x.toFixed(1)} from ${x0.toFixed(1)}`);
   return '4 blocked presses ignored, classic left launch intact';
+});
+
+// 7. Mute is a player preference, not a per-session accident: it must be
+//    written on toggle and restored by the next AudioEngine (fresh page).
+check('mute state persists across engines (reload)', () => {
+  const fresh1 = new AudioEngine();
+  assert(fresh1.isMuted === false, 'engine booted muted with empty storage');
+  assert(fresh1.toggleMute() === true, 'first toggle did not mute');
+  assert(env.storage.get('blueberry-pacman-muted') === '1', 'toggle did not persist muted');
+  const fresh2 = new AudioEngine();
+  assert(fresh2.isMuted === true, 'reload forgot the mute — siren would blast the player');
+  assert(fresh2.toggleMute() === false, 'unmute toggle on the restored engine failed');
+  assert(env.storage.get('blueberry-pacman-muted') === '0', 'unmute did not persist');
+  const fresh3 = new AudioEngine();
+  assert(fresh3.isMuted === false, 'engine booted muted after persisted unmute');
+  return 'muted → reload → still muted → reload → unmuted, storage tracks both';
 });
 
 /* -------------------------------- verdict -------------------------------- */
