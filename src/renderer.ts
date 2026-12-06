@@ -81,11 +81,60 @@ function isWallAt(maze: Maze, c: number, r: number): boolean {
 }
 
 function drawMaze(ctx: CanvasRenderingContext2D, f: FrameData): void {
-  const maze = f.maze;
-  const flash = f.levelFlash && Math.floor(f.time * 6) % 2 === 0;
-  const stroke = flash ? '#ffffff' : '#4636b8';
-  const glow = flash ? '#ffffff' : '#6a4fff';
+  // Wall strokes with shadowBlur are the most expensive 2D op in the game and
+  // the layout never changes: rasterise the wall layer once per Maze instance
+  // and canvas resolution (normal + level-flash variant), then blit per frame.
+  const t = ctx.getTransform();
+  if (
+    !mazeLayers ||
+    mazeLayers.maze !== f.maze ||
+    mazeLayers.sx !== t.a ||
+    mazeLayers.sy !== t.d
+  ) {
+    mazeLayers = buildMazeLayers(f.maze, t.a, t.d);
+  }
+  const flashing = f.levelFlash && Math.floor(f.time * 6) % 2 === 0;
+  const layer = flashing ? mazeLayers.flash : mazeLayers.normal;
+  ctx.drawImage(layer, 0, 0, W, ROWS * TILE);
+}
 
+interface MazeLayers {
+  maze: Maze;
+  sx: number;
+  sy: number;
+  normal: HTMLCanvasElement;
+  flash: HTMLCanvasElement;
+}
+
+let mazeLayers: MazeLayers | null = null;
+
+function buildMazeLayers(maze: Maze, sx: number, sy: number): MazeLayers {
+  if (!Number.isFinite(sx) || !Number.isFinite(sy) || sx <= 0 || sy <= 0) {
+    // Degenerate transform — should never happen via fitCanvas; fall back to
+    // identity so the cache still rasterises something sane.
+    sx = 1;
+    sy = 1;
+  }
+  const make = (stroke: string, glow: string): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(W * sx));
+    canvas.height = Math.max(1, Math.ceil(ROWS * TILE * sy));
+    const mctx = canvas.getContext('2d');
+    if (!mctx) throw new Error('2D canvas context unavailable');
+    mctx.setTransform(sx, 0, 0, sy, 0, 0);
+    strokeMazeWalls(mctx, maze, stroke, glow);
+    return canvas;
+  };
+  return {
+    maze,
+    sx,
+    sy,
+    normal: make('#4636b8', '#6a4fff'),
+    flash: make('#ffffff', '#ffffff'),
+  };
+}
+
+function strokeMazeWalls(ctx: CanvasRenderingContext2D, maze: Maze, stroke: string, glow: string): void {
   ctx.save();
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 2;
@@ -122,6 +171,42 @@ function drawMaze(ctx: CanvasRenderingContext2D, f: FrameData): void {
   ctx.restore();
 }
 
+// ── Pre-rendered berry sprites ───────────────────────────────────────
+// drawBerry() builds a fresh radial gradient per call: ~243 of those per frame
+// is wasteful for a look that never changes. Rasterise a normal berry once and
+// a max-pulse energiser (with its glow baked in) once, then blit scaled.
+
+const BERRY_SPRITE = 8; // logical px; covers r=2.4 + leaf + highlight
+const SUPER_MAX_R = 5 + 1.4; // pulse peak from drawPellets
+const SUPER_SPRITE = Math.ceil((SUPER_MAX_R * 1.16 + 12) * 2); // berry + leaf + blur margin
+
+let berrySprite: HTMLCanvasElement | null = null;
+let superSprite: HTMLCanvasElement | null = null;
+let spriteSx = 0;
+let spriteSy = 0;
+
+function ensureBerrySprites(sx: number, sy: number): void {
+  if (berrySprite && superSprite && spriteSx === sx && spriteSy === sy) return;
+  const raster = (side: number, draw: (bctx: CanvasRenderingContext2D, c: number) => void): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(side * sx));
+    canvas.height = Math.max(1, Math.ceil(side * sy));
+    const bctx = canvas.getContext('2d');
+    if (!bctx) throw new Error('2D canvas context unavailable');
+    bctx.setTransform(sx, 0, 0, sy, 0, 0);
+    draw(bctx, side / 2);
+    return canvas;
+  };
+  berrySprite = raster(BERRY_SPRITE, (bctx, c) => drawBerry(bctx, c, c, 2.4));
+  superSprite = raster(SUPER_SPRITE, (bctx, c) => {
+    bctx.shadowColor = '#8f6bff';
+    bctx.shadowBlur = 12;
+    drawBerry(bctx, c, c, SUPER_MAX_R);
+  });
+  spriteSx = sx;
+  spriteSy = sy;
+}
+
 function drawBerry(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -151,20 +236,23 @@ function drawBerry(
 
 function drawPellets(ctx: CanvasRenderingContext2D, f: FrameData): void {
   const maze = f.maze;
+  const t = ctx.getTransform();
+  ensureBerrySprites(t.a, t.d);
+  const berry = berrySprite!;
+  const superB = superSprite!;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      const t = maze.tileAt(c, r);
+      const t2 = maze.tileAt(c, r);
       const cx = c * TILE + TILE / 2;
       const cy = r * TILE + TILE / 2;
-      if (t === Tile.Blueberry) {
-        drawBerry(ctx, cx, cy, 2.4);
-      } else if (t === Tile.SuperBlueberry) {
+      if (t2 === Tile.Blueberry) {
+        ctx.drawImage(berry, cx - BERRY_SPRITE / 2, cy - BERRY_SPRITE / 2, BERRY_SPRITE, BERRY_SPRITE);
+      } else if (t2 === Tile.SuperBlueberry) {
+        // Pulse by scaling the baked max-size sprite (the glow scales with it,
+        // which reads as the halo breathing).
         const pulse = 5 + Math.sin(f.time * 6 + c + r) * 1.4;
-        ctx.save();
-        ctx.shadowColor = '#8f6bff';
-        ctx.shadowBlur = 12;
-        drawBerry(ctx, cx, cy, pulse);
-        ctx.restore();
+        const side = SUPER_SPRITE * (pulse / SUPER_MAX_R);
+        ctx.drawImage(superB, cx - side / 2, cy - side / 2, side, side);
       }
     }
   }

@@ -69,6 +69,7 @@ function makeCanvas() {
     {
       get(_t, prop) {
         if (prop === 'measureText') return () => ({ width: 42 });
+        if (prop === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
         if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => gradient;
         if (typeof prop !== 'string') return undefined;
         return () => {};
@@ -78,6 +79,11 @@ function makeCanvas() {
       },
     },
   );
+  // Renderers may pre-render offscreen layers (static maze raster, berry
+  // sprites) — give them a blit-able createElement('canvas') to reach for.
+  globalThis.document = globalThis.document ?? {
+    createElement: () => ({ width: 0, height: 0, dataset: {}, getContext: () => ctx }),
+  };
   return { getContext: () => ctx, width: 504, height: 600, dataset: {} };
 }
 
