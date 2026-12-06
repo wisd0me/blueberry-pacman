@@ -3,6 +3,13 @@ import { COLS, ROWS, Tile } from './types.ts';
 /**
  * 28 x 31 maze. '#' wall, '.' blueberry, 'o' super-blueberry, '-' ghost-house gate,
  * 'T' tunnel opening (wrap-around on row 14), ' ' empty.
+ *
+ * NOTE: ' ' (void) is walkable — canGo() only blocks '#'/'-'. The open
+ * pockets around the ghost house (tunnel-row side corridors, the bands
+ * above/below the house) are deliberate: they're a shortcut loop that
+ * makes the tunnel run risky/fun. benchmark/validate-maze.mjs still
+ * guards pellet reachability, the house seal behind the gate and the
+ * GHOST_HOUSE constants, but does NOT require the padding to be sealed.
  */
 export const MAZE_LAYOUT: readonly string[] = [
   '############################',
@@ -65,28 +72,6 @@ export class Maze {
     return this.grid[row][col];
   }
 
-  isWall(col: number, row: number): boolean {
-    return this.tileAt(col, row) === Tile.Wall;
-  }
-
-  isGate(col: number, row: number): boolean {
-    return this.tileAt(col, row) === Tile.Gate;
-  }
-
-  /** Walkable for Pac-Man (walls and gate block). */
-  isWalkable(col: number, row: number): boolean {
-    const t = this.tileAt(col, row);
-    return t !== Tile.Wall && t !== Tile.Gate;
-  }
-
-  /** Walkable for ghosts; gate passable when returning home or leaving/exiting house. */
-  isWalkableForGhost(col: number, row: number, canPassGate: boolean): boolean {
-    const t = this.tileAt(col, row);
-    if (t === Tile.Wall) return false;
-    if (t === Tile.Gate) return canPassGate;
-    return true;
-  }
-
   /** Removes the pellet at (col,row). Returns what was eaten, or null. */
   eatPellet(col: number, row: number): 'normal' | 'super' | null {
     const t = this.tileAt(col, row);
@@ -109,14 +94,23 @@ export class Maze {
   }
 }
 
-/** Ghost house geometry (tile coordinates). */
+/**
+ * Ghost house geometry (tile coordinates) — the single source of truth.
+ * game.ts (bob/exit/revive), ghostAI.ts (eyes' target) and entities.ts
+ * (spawns) all derive from this, and validate-maze.mjs asserts these
+ * constants match the layout's actual gate/door tiles.
+ */
 export const GHOST_HOUSE = {
-  gateCol1: 13,
-  gateCol2: 14,
+  /** Column ghosts slide to, then run the door line vertically through the gate. */
+  doorCol: 13,
+  /** The two gate tiles closing the door on gateRow. */
+  gateCols: [13, 14],
   gateRow: 12,
-  doorX: 13.5 * 18 + 9, // pixel x just above the gate center (between cols 13/14)
+  /** Row where caged ghosts bob and eaten eyes revive. */
   insideRow: 15,
+  /** Row just above the gate where leaving ghosts emerge into the maze. */
   exitRow: 11,
 };
 
+/** Row that wraps around the map edges (T tiles). */
 export const TUNNEL_ROW = 14;

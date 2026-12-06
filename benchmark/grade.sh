@@ -101,7 +101,7 @@ check_eval "ghost combo 200..1600" 3 "grep -Eq '200' src/*.ts && grep -Eq '400' 
 # embedded heredoc drifted from validate-motion.mjs once already — so the
 # grader now runs the same gate files the reference repo runs on itself.
 # Each gate exits 0 only when every check inside it passes.
-for gate in motion:validate-motion hitstop:validate-hitstop scale:validate-scale eatpause:validate-eatpause; do
+for gate in motion:validate-motion hitstop:validate-hitstop scale:validate-scale eatpause:validate-eatpause maze:validate-maze; do
   name="${gate%%:*}"; script="${gate##*:}"
   pts=10; TOTAL=$((TOTAL + pts))
   if [ ! -f "$SCRIPT_DIR/$script.mjs" ]; then
