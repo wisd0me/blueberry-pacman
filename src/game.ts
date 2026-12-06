@@ -144,6 +144,11 @@ export class Game {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     this.audio.unlock();
+    // Held keys must not machine-gun the toggles: OS key repeat fires
+    // keydown at ~30 Hz, so a pressed-and-held P strobed pause/resume (with
+    // siren start/stop spam) and a held M flickered mute. Directional keys
+    // gain nothing from repeats either — queueInput dedupes them anyway.
+    if (e.repeat) return;
     const key = e.key.toLowerCase();
     const dirMap: Record<string, Direction> = {
       arrowup: 'up', w: 'up',

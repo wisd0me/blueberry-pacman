@@ -14,7 +14,8 @@
  *   - the siren is NOT active before any gesture (no crash, no fake start);
  *   - the first keypress arms it within one frame (the real user path:
  *     Game.onKeyDown → audio.unlock() → siren on);
- *   - pause stops it, resume restarts it.
+ *   - pause stops it, resume restarts it;
+ *   - holding P (key repeat) toggles pause exactly once.
  * Exit code 0 = PASS.
  */
 import { execFileSync } from 'node:child_process';
@@ -198,7 +199,19 @@ check('pause stops the siren, resume re-arms it', () => {
   return 'silent while paused, back on resume';
 });
 
-// 4. (held-key-repeat check lives with its fix — see the key.repeat commit)
+// 4. Key repeat must not machine-gun the toggle: a held P is ONE pause, and
+//    the very first real release-and-press is the resume.
+check('held P (key repeat) toggles pause exactly once', () => {
+  assert(snap().state === 'playing', `precondition broken: ${snap().state}`);
+  env.press('p');
+  for (let i = 0; i < 31; i++) env.press('p', true); // odd repeats: unguarded toggling would land back on 'playing'
+  assert(snap().state === 'paused', `state=${snap().state} — repeat toggled it back`);
+  frame(1);
+  assert(snap().state === 'paused', 'repeat frames resumed the game');
+  env.press('p'); // real second press: resume
+  assert(snap().state === 'playing', `state=${snap().state}, expected playing after a genuine second P`);
+  return '31 repeat events ignored, 2 real presses toggle twice';
+});
 
 /* -------------------------------- verdict -------------------------------- */
 
