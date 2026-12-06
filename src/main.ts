@@ -4,7 +4,7 @@ import { fitCanvas } from './scale.ts';
 
 function main(): void {
   // Warm the @font-face declared in index.html so the first drawn frames use
-  // it already; canvas strings always list Courier New behind it as fallback.
+  // it already; canvas strings list the sans-mono stack behind it.
   void Promise.allSettled([
     document.fonts.load('bold 11px BlueberryUI'),
     document.fonts.load('bold 13px BlueberryUI'),

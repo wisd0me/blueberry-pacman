@@ -15,8 +15,9 @@ import { Maze } from './maze.ts';
 import type { GameState } from './types.ts';
 
 export const HUD_H = 42;
-/** UI typeface (see @font-face in index.html); Courier New until/unless it loads. */
-const UI_FONT = '"BlueberryUI", "Courier New", monospace';
+/** UI typeface (see @font-face in index.html); sans-mono stack until/unless it loads. */
+const UI_FONT =
+  '"BlueberryUI", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 const W = COLS * TILE;
 
 const GHOST_COLORS: Record<GhostName, string> = {
