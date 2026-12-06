@@ -40,6 +40,11 @@ export class AudioEngine {
     return this.muted;
   }
 
+  /** True while the looping siren is sounding (used to re-arm it after audio unlock). */
+  get sirenActive(): boolean {
+    return this.sirenOsc !== null;
+  }
+
   private blip(
     type: OscillatorType,
     startFreq: number,

@@ -263,6 +263,13 @@ export class Game {
   }
 
   private updatePlaying(dt: number): void {
+    // The AudioContext is lazy (autoplay policy): the ready→playing flip
+    // usually happens BEFORE the first user gesture, so the startSiren() on
+    // that transition is a silent no-op. Re-arm on every playing frame while
+    // the siren is down — free once audio exists, instant start on the first
+    // keypress (which constructs the context via audio.unlock()).
+    if (!this.audio.sirenActive) this.startSiren();
+
     const modeSwitched = this.ai.update(dt);
     if (modeSwitched) {
       for (const g of this.ghosts) {
