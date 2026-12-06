@@ -220,7 +220,12 @@ export class Game {
       this.stepFreeze(dt);
       return;
     }
-    this.time += dt * SPEED_SCALE; // animation clock (house bob, pellet pulse, level flash)
+    // A paused world stands completely still — the animation clock used to
+    // run behind the PAUSED overlay (ghosts bobbing, berries pulsing, popups
+    // fading to nothing while "frozen").
+    if (this.state !== 'paused') {
+      this.time += dt * SPEED_SCALE; // animation clock (house bob, pellet pulse, level flash)
+    }
     switch (this.state) {
       case 'ready':
         this.readyTimer -= dt;
@@ -261,8 +266,10 @@ export class Game {
       default:
         break;
     }
-    this.updateParticles(dt);
-    this.updatePopups(dt);
+    if (this.state !== 'paused') {
+      this.updateParticles(dt);
+      this.updatePopups(dt);
+    }
   }
 
   /**

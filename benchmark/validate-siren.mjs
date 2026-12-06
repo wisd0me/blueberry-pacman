@@ -15,7 +15,8 @@
  *   - the first keypress arms it within one frame (the real user path:
  *     Game.onKeyDown → audio.unlock() → siren on);
  *   - pause stops it, resume restarts it;
- *   - holding P (key repeat) toggles pause exactly once.
+ *   - holding P (key repeat) toggles pause exactly once;
+ *   - paused freezes the world clock (time, particles, popups).
  * Exit code 0 = PASS.
  */
 import { execFileSync } from 'node:child_process';
@@ -211,6 +212,32 @@ check('held P (key repeat) toggles pause exactly once', () => {
   env.press('p'); // real second press: resume
   assert(snap().state === 'playing', `state=${snap().state}, expected playing after a genuine second P`);
   return '31 repeat events ignored, 2 real presses toggle twice';
+});
+
+// 5. A paused world must stand COMPLETELY still: the animation clock, the
+//     juice particles and the score popups all used to keep advancing
+//     behind the PAUSED overlay (popup mid-fade frozen mid-air on resume etc).
+check('pause freezes the animation clock, particles and popups', () => {
+  assert(snap().state === 'playing', `precondition broken: ${snap().state}`);
+  const s = snap();
+  s.particles.length = 0; // drop juice from earlier checks; index 0 must be OURS
+  s.popups.length = 0;
+  s.particles.push({ x: 0, y: 0, vx: 0, vy: 0, life: 5, maxLife: 5, size: 2, color: '#fff' });
+  s.popups.push({ x: 0, y: 0, value: 100, life: 5 });
+  const t0 = snap().time;
+  env.press('p');
+  assert(snap().state === 'paused', `state=${snap().state} after P`);
+  frame(30);
+  assert(snap().time === t0, `clock advanced ${(snap().time - t0).toFixed(3)}s during pause`);
+  const part = snap().particles[0];
+  assert(part && part.life === 5, 'a particle aged during pause');
+  const pop = snap().popups[0];
+  assert(pop && pop.life === 5, 'a score popup faded during pause');
+  env.press('p'); // resume: the world starts ticking again
+  frame(5);
+  assert(snap().time > t0, 'clock stuck after resume');
+  assert(snap().particles[0].life < 5, 'particles still frozen after resume');
+  return 'time/particles/popups pinned across 30 paused frames, all move again on resume';
 });
 
 /* -------------------------------- verdict -------------------------------- */
