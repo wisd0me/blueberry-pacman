@@ -33,7 +33,7 @@ node benchmark/validate-maze.mjs     # layout shape, pellet reachability, house 
 node benchmark/validate-siren.mjs    # siren lifecycle: lazy ctx, arms on first key, pause/resume
 ```
 
-## Automated Score (grade.sh, 155 pts)
+## Automated Score (grade.sh, 158 pts + 10 optional playwright)
 | Area | Pts |
 |---|---|
 | `npm install` / `tsc --noEmit` / `vite build` succeed | 10 + 10 + 10 |
