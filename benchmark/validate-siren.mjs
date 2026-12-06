@@ -183,14 +183,25 @@ check('without a gesture the READY holds frozen and audio stays dark', () => {
 //    Pre-fix the level started silently on load and nothing ever called
 //    startSiren again, so this stayed false for the whole level.
 check('first keypress starts the run and the siren is live at playing', () => {
-  env.press('arrowleft');
+  assert(snap().readyTimer > 1.9, `precondition: readyTimer=${snap().readyTimer}`);
+  env.press('arrowright'); // direction key during the hold: start intent AND spawn direction
   assert(AudioCtxInstances.length === 1, `AudioContext count after keydown=${AudioCtxInstances.length}`);
+  assert(snap().readyTimer <= 0.25, `readyTimer=${snap().readyTimer} — launch after a deliberate press must be snappy`);
+  assert(snap().pac.dir === 'right', `press during READY did not arm the direction (dir=${snap().pac.dir})`);
+  assert(snap().pac.facing === 'left', `the turn is revealed too early (facing=${snap().pac.facing}) — must stay hidden until GO`);
   assert(audio.sirenActive === false, 'siren magically started during READY');
+  frame(5); // mid-tail: still frozen, still facing left, still ready
+  assert(snap().state === 'ready' && snap().pac.facing === 'left', 'pac turned or moved before the flip');
   let i = 0;
   for (; i < 400 && snap().state === 'ready'; i++) frame(1);
   assert(snap().state === 'playing', `never reached playing (${snap().state} after ${i} frames)`);
   assert(audio.sirenActive === true, 'siren still silent at the ready→playing flip');
-  return `READY ran ${i} frames after the key, siren live at the flip`;
+  frame(3);
+  // (13,26) is the bottom corridor's centre divider '#', so RIGHT legitimately
+  // wall-stops at spawn — but the press must have reached Pac-Man: the flip
+  // reveals him facing right (turn + movement attempt in the same frame).
+  assert(snap().pac.facing === 'right', `the direction held during READY was dropped (facing=${snap().pac.facing})`);
+  return `READY capped to ${snap().readyTimer.toFixed(2)}s, siren live at the flip, pac launches facing 'right'`;
 });
 
 // 3. Pause must silence it; resume must bring it back.

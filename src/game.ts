@@ -33,6 +33,8 @@ const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
 const MAX_LEVEL = 8;
 const DEATH_DURATION = 1.6;
 const READY_DURATION = 2;
+/** READY left after the starting gesture — a blink, not a countdown. */
+const GESTURE_READY_TAIL = 0.25;
 const LEVEL_COMPLETE_DURATION = 2.2;
 
 const HOUSE_RELEASE: Record<GhostName, number> = {
@@ -104,8 +106,19 @@ export class Game {
 
   private onPointerDown = (): void => {
     this.audio.unlock();
-    this.waitingForGesture = false;
+    this.releaseStartHold();
   };
+
+  /**
+   * A deliberate start gesture deserves a snappy launch: cap the remaining
+   * READY instead of making the player watch a full countdown they did not
+   * ask for. (Page-load READY still shows all of it behind the start hint.)
+   */
+  private releaseStartHold(): void {
+    if (!this.waitingForGesture) return;
+    this.waitingForGesture = false;
+    this.readyTimer = Math.min(this.readyTimer, GESTURE_READY_TAIL);
+  }
 
   private loadHighScore(): number {
     try {
@@ -176,7 +189,7 @@ export class Game {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     this.audio.unlock();
-    this.waitingForGesture = false;
+    this.releaseStartHold();
     // Held keys must not machine-gun the toggles: OS key repeat fires
     // keydown at ~30 Hz, so a pressed-and-held P strobed pause/resume (with
     // siren start/stop spam) and a held M flickered mute. Directional keys
@@ -191,7 +204,18 @@ export class Game {
     };
     if (dirMap[key]) {
       e.preventDefault();
-      if (this.state === 'playing') queueInput(this.pac, dirMap[key]);
+      const dir = dirMap[key];
+      if (this.state === 'playing') {
+        queueInput(this.pac, dir);
+      } else if (this.state === 'ready') {
+        // Classic behavior: pressing during READY pre-arms the spawn
+        // direction. DIR only — nothing steps while READY runs, so the turn
+        // stays invisible until the flip, when facing syncs and movement
+        // starts in the very same frame (no turn-then-pause hiccup).
+        // (The in-play input buffer is only 0.22s — it would expire long
+        // before the flip.)
+        this.pac.dir = dir;
+      }
       return;
     }
     if (key === 'p') {
@@ -251,6 +275,9 @@ export class Game {
         if (this.waitingForGesture) break; // hold the opening until a click/keypress
         this.readyTimer -= dt;
         if (this.readyTimer <= 0) {
+          // Reveal the direction armed during READY now — facing flips with
+          // the GO, not at the keypress.
+          if (this.pac.dir !== 'none') this.pac.facing = this.pac.dir;
           this.setState('playing');
           this.startSiren();
         }
