@@ -115,13 +115,18 @@ function buildMazeLayers(maze: Maze, sx: number, sy: number): MazeLayers {
     sx = 1;
     sy = 1;
   }
-  const make = (stroke: string, glow: string): HTMLCanvasElement => {
+  const make = (
+    stroke: string,
+    glow: string,
+    fill: { base: string; dark: string; light: string },
+  ): HTMLCanvasElement => {
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.ceil(W * sx));
     canvas.height = Math.max(1, Math.ceil(ROWS * TILE * sy));
     const mctx = canvas.getContext('2d');
     if (!mctx) throw new Error('2D canvas context unavailable');
     mctx.setTransform(sx, 0, 0, sy, 0, 0);
+    fillWallBodies(mctx, maze, fill);
     strokeMazeWalls(mctx, maze, stroke, glow);
     return canvas;
   };
@@ -129,9 +134,83 @@ function buildMazeLayers(maze: Maze, sx: number, sy: number): MazeLayers {
     maze,
     sx,
     sy,
-    normal: make('#4636b8', '#6a4fff'),
-    flash: make('#ffffff', '#ffffff'),
+    normal: make('#4636b8', '#6a4fff', { base: 'rgba(58,44,152,0.42)', dark: '#2c2172', light: '#8a7ae0' }),
+    flash: make('#ffffff', '#ffffff', { base: 'rgba(238,238,255,0.45)', dark: '#b9b4e8', light: '#ffffff' }),
   };
+}
+
+// ── Concrete wall fill ──────────────────────────────────────────────
+// Walls are solid slabs of the same colour family as their neon border,
+// mottled like concrete: one seeded, tileable noise pattern rasterised per
+// layer (blotches + fine grain, edge-wrapped so repeats are seamless),
+// sampled continuously across tiles so adjacent wall blocks read as one
+// pour of concrete instead of per-tile wrapping. Deterministic seed — the
+// texture must not shimmer between cache rebuilds.
+
+const CONCRETE_TILE = 96;
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeConcretePattern(
+  ctx: CanvasRenderingContext2D,
+  colors: { base: string; dark: string; light: string },
+): CanvasPattern | string {
+  const canvas = document.createElement('canvas');
+  canvas.width = CONCRETE_TILE;
+  canvas.height = CONCRETE_TILE;
+  const pctx = canvas.getContext('2d');
+  if (!pctx) return colors.base; // headless/odd context: plain fill still reads fine
+  const rnd = mulberry32(0x8f3a21);
+  pctx.fillStyle = colors.base;
+  pctx.fillRect(0, 0, CONCRETE_TILE, CONCRETE_TILE);
+  // Mid-scale blotches: the concrete's pour mottling.
+  for (let i = 0; i < 30; i++) {
+    const x = rnd() * CONCRETE_TILE;
+    const y = rnd() * CONCRETE_TILE;
+    const r = 2 + rnd() * 7;
+    pctx.globalAlpha = 0.04 + rnd() * 0.06;
+    pctx.fillStyle = rnd() < 0.5 ? colors.dark : colors.light;
+    for (let ox = -CONCRETE_TILE; ox <= CONCRETE_TILE; ox += CONCRETE_TILE) {
+      for (let oy = -CONCRETE_TILE; oy <= CONCRETE_TILE; oy += CONCRETE_TILE) {
+        pctx.beginPath();
+        pctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        pctx.fill();
+      }
+    }
+  }
+  // Fine grain.
+  for (let i = 0; i < 900; i++) {
+    pctx.globalAlpha = 0.03 + rnd() * 0.07;
+    pctx.fillStyle = rnd() < 0.5 ? colors.dark : colors.light;
+    pctx.fillRect(rnd() * (CONCRETE_TILE - 1), rnd() * (CONCRETE_TILE - 1), 1, 1);
+  }
+  pctx.globalAlpha = 1;
+  return ctx.createPattern(canvas, 'repeat') ?? colors.base;
+}
+
+function fillWallBodies(
+  ctx: CanvasRenderingContext2D,
+  maze: Maze,
+  colors: { base: string; dark: string; light: string },
+): void {
+  ctx.save();
+  ctx.fillStyle = makeConcretePattern(ctx, colors);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (maze.tileAt(c, r) === Tile.Wall) {
+        ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+      }
+    }
+  }
+  ctx.restore();
 }
 
 function strokeMazeWalls(ctx: CanvasRenderingContext2D, maze: Maze, stroke: string, glow: string): void {
