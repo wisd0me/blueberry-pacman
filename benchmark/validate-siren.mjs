@@ -17,7 +17,8 @@
  *     ready→playing flip (the real user path: Game.onKeyDown → audio.unlock);
  *   - pause stops it, resume restarts it;
  *   - holding P (key repeat) toggles pause exactly once;
- *   - paused freezes the world clock (time, particles, popups).
+ *   - paused freezes the world clock (time, particles, popups);
+ *   - READY pre-arm ignores spawn directions that face a wall.
  * Exit code 0 = PASS.
  */
 import { execFileSync } from 'node:child_process';
@@ -184,10 +185,10 @@ check('without a gesture the READY holds frozen and audio stays dark', () => {
 //    startSiren again, so this stayed false for the whole level.
 check('first keypress starts the run and the siren is live at playing', () => {
   assert(snap().readyTimer > 1.9, `precondition: readyTimer=${snap().readyTimer}`);
-  env.press('arrowright'); // direction key during the hold: start intent AND spawn direction
+  env.press('arrowdown'); // direction key during the hold: start intent AND spawn direction
   assert(AudioCtxInstances.length === 1, `AudioContext count after keydown=${AudioCtxInstances.length}`);
   assert(snap().readyTimer <= 0.25, `readyTimer=${snap().readyTimer} — launch after a deliberate press must be snappy`);
-  assert(snap().pac.dir === 'right', `press during READY did not arm the direction (dir=${snap().pac.dir})`);
+  assert(snap().pac.dir === 'down', `press during READY did not arm the direction (dir=${snap().pac.dir})`);
   assert(snap().pac.facing === 'left', `the turn is revealed too early (facing=${snap().pac.facing}) — must stay hidden until GO`);
   assert(audio.sirenActive === false, 'siren magically started during READY');
   frame(5); // mid-tail: still frozen, still facing left, still ready
@@ -197,11 +198,12 @@ check('first keypress starts the run and the siren is live at playing', () => {
   assert(snap().state === 'playing', `never reached playing (${snap().state} after ${i} frames)`);
   assert(audio.sirenActive === true, 'siren still silent at the ready→playing flip');
   frame(3);
-  // (13,26) is the bottom corridor's centre divider '#', so RIGHT legitimately
-  // wall-stops at spawn — but the press must have reached Pac-Man: the flip
-  // reveals him facing right (turn + movement attempt in the same frame).
-  assert(snap().pac.facing === 'right', `the direction held during READY was dropped (facing=${snap().pac.facing})`);
-  return `READY capped to ${snap().readyTimer.toFixed(2)}s, siren live at the flip, pac launches facing 'right'`;
+  // (12,27) below spawn is an open stub, so the pre-armed DOWN press must
+  // land: the flip reveals pac facing down and he actually travels down.
+  frame(8);
+  assert(snap().pac.facing === 'down', `the direction held during READY was dropped (facing=${snap().pac.facing})`);
+  assert(snap().pac.y > 26 * 18 + 9 + 5, `pre-armed down press never moved him (y=${snap().pac.y})`);
+  return `READY capped to ${snap().readyTimer.toFixed(2)}s, siren live at the flip, pac launches facing 'down'`;
 });
 
 // 3. Pause must silence it; resume must bring it back.
@@ -254,6 +256,38 @@ check('pause freezes the animation clock, particles and popups', () => {
   assert(snap().time > t0, 'clock stuck after resume');
   assert(snap().particles[0].life < 5, 'particles still frozen after resume');
   return 'time/particles/popups pinned across 30 paused frames, all move again on resume';
+});
+
+// 6. READY pre-arm must only accept directions the spawn tile can actually
+//    run. Up/right from spawn are walls; accepting them made Pac-Man spin
+//    to face the wall on the live frame and sit there before his first step.
+check('READY pre-arm ignores wall-blocked spawn directions', () => {
+  game.resetPositions(); // runtime call into the TS-private; fresh READY at spawn
+  assert(snap().state === 'ready', `resetPositions: ${snap().state}`);
+  const TILE = 18; // src/types.ts; validate-maze pins the 28x31 layout around it
+  const s = snap();
+  const col = Math.floor(s.pac.x / TILE);
+  const row = Math.floor(s.pac.y / TILE);
+  const open = (d) => {
+    const dc = { left: -1, right: 1, up: 0, down: 0 }[d];
+    const dr = { left: 0, right: 0, up: -1, down: 1 }[d];
+    const r = s.maze.grid[row + dr];
+    return r && r[(col + dc + 28) % 28] !== '#';
+  };
+  assert(open('left') && !open('up') && !open('right'), 'spawn tile geometry changed — update this check');
+  assert(s.pac.dir === 'left', `precondition: dir=${s.pac.dir}`);
+  for (const k of ['ArrowUp', 'ArrowRight', 'ArrowUp', 'ArrowRight']) {
+    env.press(k);
+    assert(snap().pac.dir === 'left', `${k} armed dir=${snap().pac.dir} — spin into the wall`);
+  }
+  assert(snap().pac.facing === 'left', 'blocked presses must not even re-render-rotate');
+  const x0 = snap().pac.x;
+  frame(150); // 2.5s > READY_DURATION: launch happens, classic auto-left
+  const p = snap().pac;
+  assert(snap().state === 'playing', `state=${snap().state}`);
+  // ~30 live frames of leftward travel, minus the dot micro-hitches on the way.
+  assert(p.x < x0 - 20, `pac did not launch left: x=${p.x.toFixed(1)} from ${x0.toFixed(1)}`);
+  return '4 blocked presses ignored, classic left launch intact';
 });
 
 /* -------------------------------- verdict -------------------------------- */

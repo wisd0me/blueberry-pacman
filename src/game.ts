@@ -20,6 +20,7 @@ import { Maze, GHOST_HOUSE } from './maze.ts';
 import { AudioEngine } from './audio.ts';
 import { GhostAI } from './ghostAI.ts';
 import {
+  canGo,
   createGhost,
   createPacman,
   entitiesCollide,
@@ -209,12 +210,19 @@ export class Game {
         queueInput(this.pac, dir);
       } else if (this.state === 'ready') {
         // Classic behavior: pressing during READY pre-arms the spawn
-        // direction. DIR only — nothing steps while READY runs, so the turn
-        // stays invisible until the flip, when facing syncs and movement
-        // starts in the very same frame (no turn-then-pause hiccup).
+        // direction — but ONLY turns the spawn tile can actually execute.
+        // Accepting a blocked one (up/right from spawn are walls) made
+        // Pac-Man spin around and stare at the wall on the live frame
+        // before he had taken a single step. Impossible presses are simply
+        // ignored and the classic auto-left launch stands.
+        // DIR only — nothing steps while READY runs, so the turn stays
+        // invisible until the flip, when facing syncs and movement starts
+        // in the very same frame (no turn-then-pause hiccup).
         // (The in-play input buffer is only 0.22s — it would expire long
         // before the flip.)
-        this.pac.dir = dir;
+        if (canGo(this.maze, pixelToCol(this.pac.x), pixelToRow(this.pac.y), dir, false)) {
+          this.pac.dir = dir;
+        }
       }
       return;
     }
