@@ -15,11 +15,18 @@
       --ui-scale: 1.18;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* The UI typeface ships with the build (no CDN): src served by Vite from
+       public/fonts/. Renderer falls back to Courier New until this loads. */
+    @font-face {
+      font-family: "BlueberryUI";
+      src: url("/fonts/blueberry-ui.otf") format("opentype");
+      font-display: block;
+    }
     html, body {
       height: 100%;
       background: radial-gradient(circle at 50% 20%, #131033 0%, var(--bg) 70%);
       color: var(--text);
-      font-family: "Courier New", Courier, monospace;
+      font-family: "BlueberryUI", "Courier New", Courier, monospace;
       overflow: hidden;
     }
     #app {

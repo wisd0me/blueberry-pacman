@@ -15,6 +15,8 @@ import { Maze } from './maze.ts';
 import type { GameState } from './types.ts';
 
 export const HUD_H = 42;
+/** UI typeface (see @font-face in index.html); Courier New until/unless it loads. */
+const UI_FONT = '"BlueberryUI", "Courier New", monospace';
 const W = COLS * TILE;
 
 const GHOST_COLORS: Record<GhostName, string> = {
@@ -477,7 +479,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): vo
 
 function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
   ctx.save();
-  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.font = `15px ${UI_FONT}`;
   ctx.textAlign = 'center';
   for (const s of popups) {
     ctx.globalAlpha = Math.min(1, s.life);
@@ -489,7 +491,7 @@ function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
 
 function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.save();
-  ctx.font = 'bold 13px "Courier New", monospace';
+  ctx.font = `bold 13px ${UI_FONT}`;
   ctx.textBaseline = 'middle';
   // Two-column header: the value column is placed from the measured width of the
   // widest label, so a 7+ digit high score can never grow back into the text.
@@ -507,8 +509,12 @@ function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
 
   ctx.fillStyle = '#8f86c9';
   ctx.textAlign = 'center';
-  ctx.fillText('BLUEBERRY PAC-MAN', W / 2 + 40, 12);
-  ctx.fillText(`LEVEL ${hud.level}`, W / 2 + 40, 30);
+  // Nudge past the score column by one glyph — the wide typeface eats the old
+  // +40 clearance when HIGH SCORE's value column grows (measured, so it stays
+  // right regardless of which font actually loaded).
+  const titleX = W / 2 + 40 + ctx.measureText('0').width;
+  ctx.fillText('BLUEBERRY PAC-MAN', titleX, 12);
+  ctx.fillText(`LEVEL ${hud.level}`, titleX, 30);
 
   // Lives as little pac icons
   ctx.fillStyle = '#7f8cff';
@@ -548,11 +554,11 @@ function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState, startHint:
   ctx.shadowColor = '#8f6bff';
   ctx.shadowBlur = 18;
   ctx.fillStyle = '#f0ecff';
-  ctx.font = 'bold 34px "Courier New", monospace';
+  ctx.font = `bold 34px ${UI_FONT}`;
   ctx.fillText(text, W / 2, cy);
   if (sub) {
     ctx.shadowBlur = 0;
-    ctx.font = '13px "Courier New", monospace';
+    ctx.font = `13px ${UI_FONT}`;
     ctx.fillStyle = '#a79ee0';
     ctx.fillText(sub, W / 2, cy + 30);
   }

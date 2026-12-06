@@ -3,6 +3,15 @@ import { Game } from './game.ts';
 import { fitCanvas } from './scale.ts';
 
 function main(): void {
+  // Warm the @font-face declared in index.html so the first drawn frames use
+  // it already; canvas strings always list Courier New behind it as fallback.
+  void Promise.allSettled([
+    document.fonts.load('bold 11px BlueberryUI'),
+    document.fonts.load('bold 13px BlueberryUI'),
+    document.fonts.load('13px BlueberryUI'),
+    document.fonts.load('bold 34px BlueberryUI'),
+  ]);
+
   const canvas = document.getElementById('game') as HTMLCanvasElement | null;
   if (!canvas) throw new Error('Canvas #game not found');
 
