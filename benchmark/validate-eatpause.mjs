@@ -266,6 +266,12 @@ globalThis.window = {
   AudioContext: undefined,
   webkitAudioContext: undefined,
 };
+// Writable storage so the high-score gate can watch writes land.
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => store.get(k) ?? null,
+  setItem: (k, v) => void store.set(k, v),
+};
 
 const game = new Game(makeCanvas(), new AudioEngine(), { onStateChange() {}, onMuteChange() {} });
 const frame = (n = 1) => {
@@ -358,6 +364,39 @@ check('a collision on the last-dot frame cannot override levelComplete', () => {
   assert(snap().level === 2, `level=${snap().level} after LEVEL_COMPLETE_DURATION`);
   assert(snap().state === 'ready', `state=${snap().state}, expected ready on level 2`);
   return 'last dot beats collision; level advances with lives intact';
+});
+
+// 11. The record must hit localStorage the MOMENT it is set — not only when
+//     the run finally ends in gameOver/win (close the tab mid-record and the
+//     old number used to come back).
+check('high score persists the moment the record updates', () => {
+  // Fresh instance with EMPTY storage: its in-memory record starts at 0,
+  // so the first dot is provably a new record. (The shared `game` already
+  // banked a record in earlier checks and never re-reads storage.)
+  store.clear();
+  const game2 = new Game(makeCanvas(), new AudioEngine(), { onStateChange() {}, onMuteChange() {} });
+  const s2 = () => game2.debugSnapshot();
+  game2.startGame();
+  for (let i = 0; i < 150 && s2().state !== 'playing'; i++) game2.frame(STEP);
+  assert(s2().state === 'playing', `still ${s2().state} after READY`);
+  assert(store.size === 0, `no save before any record, but storage has ${[...store]}`);
+  const p = s2().pac;
+  p.x = center(12);
+  p.y = center(26);
+  game2.frame(2); // eat the dot under pac: 10 points, a new record vs 0
+  assert(s2().score >= 10, `no pellet eaten (score=${s2().score}) — check broken`);
+  assert(s2().highScore === s2().score, `highScore=${s2().highScore} lagging score=${s2().score}`);
+  assert(
+    store.get('blueberry-pacman-high-score') === String(s2().score),
+    `storage says ${JSON.stringify([...store])}, expected the fresh record immediately`,
+  );
+  // A later, WORSE score must not clobber it: the record only ever ratchets.
+  const record = s2().highScore;
+  s2().score = 0;
+  game2.frame(5);
+  assert(s2().highScore === record, 'high score regressed in memory');
+  assert(store.get('blueberry-pacman-high-score') === String(record), 'storage got clobbered');
+  return `record ${record} written on the bite, immune to score resets`;
 });
 
 /* -------------------------------- verdict -------------------------------- */

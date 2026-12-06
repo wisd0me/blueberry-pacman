@@ -105,6 +105,19 @@ export class Game {
     }
   }
 
+  /**
+   * Single choke point for beating the record: persist the MOMENT it
+   * happens. Saving only on gameOver/win meant a session record died on
+   * tab-close (or a crash) — the player saw "HIGH SCORE" on screen and
+   * found the old number on the next visit.
+   */
+  private bumpHighScore(): void {
+    if (this.score > this.highScore) {
+      this.highScore = this.score;
+      this.saveHighScore();
+    }
+  }
+
   private setState(s: GameState): void {
     this.state = s;
     this.ui.onStateChange(s);
@@ -224,7 +237,6 @@ export class Game {
         if (this.deathTimer >= DEATH_DURATION) {
           if (this.lives <= 0) {
             this.audio.gameOver();
-            this.saveHighScore();
             this.setState('gameOver');
           } else {
             this.resetPositions();
@@ -238,7 +250,6 @@ export class Game {
           this.levelFlash = false;
           this.level++;
           if (this.level > MAX_LEVEL) {
-            this.saveHighScore();
             this.setState('win');
           } else {
             this.maze.reset();
@@ -340,7 +351,7 @@ export class Game {
         }
       }
     }
-    this.highScore = Math.max(this.highScore, this.score);
+    this.bumpHighScore();
 
     if (this.maze.remaining <= 0) {
       this.audio.stopSiren();
@@ -416,7 +427,7 @@ export class Game {
         const value = 200 * Math.pow(2, this.ghostCombo);
         this.ghostCombo = Math.min(3, this.ghostCombo + 1);
         this.score += value;
-        this.highScore = Math.max(this.highScore, this.score);
+        this.bumpHighScore();
         this.popups.push({ x: g.x, y: g.y, value, life: SCORE_POPUP_LIFE });
         this.spawnJuice(g.x, g.y, 12);
         this.audio.eatGhost();
@@ -512,6 +523,7 @@ export class Game {
   debugSnapshot(): {
     state: GameState;
     score: number;
+    highScore: number;
     lives: number;
     level: number;
     time: number;
@@ -528,6 +540,7 @@ export class Game {
     return {
       state: this.state,
       score: this.score,
+      highScore: this.highScore,
       lives: this.lives,
       level: this.level,
       time: this.time,
