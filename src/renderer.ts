@@ -50,6 +50,8 @@ export interface FrameData {
   frightFlashing: boolean;
   deathProgress: number; // 0..1 during death animation
   levelFlash: boolean;
+  /** True while the initial READY holds for the first user gesture (see Game). */
+  startHint: boolean;
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
@@ -71,7 +73,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
   drawPopups(ctx, f.popups);
   ctx.restore();
   drawHud(ctx, f.hud);
-  drawOverlay(ctx, f.state);
+  drawOverlay(ctx, f.state, f.startHint, f.time);
 }
 
 function isWallAt(maze: Maze, c: number, r: number): boolean {
@@ -522,11 +524,18 @@ function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.restore();
 }
 
-function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
+function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState, startHint: boolean, time: number): void {
   let text = '';
   let sub = '';
   switch (state) {
-    case 'ready': text = 'READY!'; break;
+    case 'ready':
+      text = 'READY!';
+      // Autoplay policy: nothing can be heard before the first gesture, so
+      // the opening READY holds until one lands — the player must be told.
+      if (startHint && Math.floor(time * 2) % 2 === 0) {
+        sub = 'CLICK OR PRESS ANY KEY TO START';
+      }
+      break;
     case 'paused': text = 'PAUSED'; sub = 'PRESS P TO RESUME'; break;
     case 'gameOver': text = 'GAME OVER'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
     case 'win': text = 'YOU WIN'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;

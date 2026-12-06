@@ -274,6 +274,7 @@ globalThis.localStorage = {
 };
 
 const game = new Game(makeCanvas(), new AudioEngine(), { onStateChange() {}, onMuteChange() {} });
+game.startGame(); // unhold the gesture-gated READY once, for every check below
 const frame = (n = 1) => {
   for (let i = 0; i < n; i++) game.frame(STEP);
 };

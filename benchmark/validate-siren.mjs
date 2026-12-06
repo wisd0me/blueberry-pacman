@@ -11,9 +11,10 @@
  *
  * Drives the real Game headless with a stubbed AudioContext (constructor only
  * ever reached via unlock(), matching the browser policy) and asserts:
- *   - the siren is NOT active before any gesture (no crash, no fake start);
- *   - the first keypress arms it within one frame (the real user path:
- *     Game.onKeyDown → audio.unlock() → siren on);
+ *   - without a gesture the opening READY HOLDS (no silent autoplay of the
+ *     intro) and no AudioContext is constructed;
+ *   - a keypress unlocks audio, unholds READY, and the siren is live at the
+ *     ready→playing flip (the real user path: Game.onKeyDown → audio.unlock);
  *   - pause stops it, resume restarts it;
  *   - holding P (key repeat) toggles pause exactly once;
  *   - paused freezes the world clock (time, particles, popups).
@@ -165,27 +166,31 @@ check('AudioEngine exposes a sirenActive flag', () => {
   return 'boolean, initially false';
 });
 
-// 1. No gesture yet → the whole first level would run; siren stays off (and
-//    nothing constructs an AudioContext behind the autoplay policy's back).
-check('siren stays silent (and no AudioContext) before any user gesture', () => {
-  for (let i = 0; i < 150 && snap().state !== 'playing'; i++) frame();
-  assert(snap().state === 'playing', `still ${snap().state} after READY`);
-  frame(60); // a full simulated second of "playing" with no gesture
+// 1. No gesture yet → the opening READY HOLDS (autoplay policy makes the
+//    first seconds inaudible, so the run must not burn them silently). No
+//    AudioContext may exist behind the policy's back.
+check('without a gesture the READY holds frozen and audio stays dark', () => {
+  for (let i = 0; i < 300; i++) frame(); // 5 simulated seconds
+  assert(snap().state === 'ready', `state=${snap().state} — the opening ran without input`);
+  assert(snap().readyTimer > 1.9, `readyTimer drained to ${snap().readyTimer} while waiting`);
   assert(audio.sirenActive === false, 'siren started without a user gesture');
   assert(AudioCtxInstances.length === 0, 'AudioContext constructed before unlock()');
-  return 'ready→playing happened, zero audio side effects';
+  return 'READY pinned at 2.0s across 5s, zero audio side effects';
 });
 
-// 2. THE regression test: the first keypress must make the siren audible
-//    within one frame. Pre-fix the context appeared but nothing re-called
-//    startSiren, so this stayed false for the entire level.
-check('first keypress arms the siren within one frame', () => {
+// 2. THE regression test: a keypress unlocks audio AND unholds the READY;
+//    when the game flips to playing the siren must be live on that frame.
+//    Pre-fix the level started silently on load and nothing ever called
+//    startSiren again, so this stayed false for the whole level.
+check('first keypress starts the run and the siren is live at playing', () => {
   env.press('arrowleft');
   assert(AudioCtxInstances.length === 1, `AudioContext count after keydown=${AudioCtxInstances.length}`);
-  assert(audio.sirenActive === false, 'siren magically started before the next game frame');
-  frame(1);
-  assert(audio.sirenActive === true, 'one frame after unlock the siren STILL has not started');
-  return 'keydown → ctx → siren in the same frame step';
+  assert(audio.sirenActive === false, 'siren magically started during READY');
+  let i = 0;
+  for (; i < 400 && snap().state === 'ready'; i++) frame(1);
+  assert(snap().state === 'playing', `never reached playing (${snap().state} after ${i} frames)`);
+  assert(audio.sirenActive === true, 'siren still silent at the ready→playing flip');
+  return `READY ran ${i} frames after the key, siren live at the flip`;
 });
 
 // 3. Pause must silence it; resume must bring it back.

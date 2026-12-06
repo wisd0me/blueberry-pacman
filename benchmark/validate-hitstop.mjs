@@ -171,6 +171,7 @@ function feedGhost(name) {
 }
 
 check('READY! clears and play begins', () => {
+  game.startGame(); // unholds the gesture-gated READY (programmatic user)
   assert(snap().state === 'ready', `state=${snap().state}`);
   for (const g of snap().ghosts) {
     g.mode = 'house';

@@ -30,7 +30,7 @@ node benchmark/validate-scale.mjs    # logical 504x600 preserved, 1.18 default, 
 node benchmark/validate-hitstop.mjs  # eat-ghost freeze-frame: pinned popup, zero movement, combo
 node benchmark/validate-eatpause.mjs # dot/energizer micro-pause: exact frame cost, sub-frame split, ghosts unthrottled
 node benchmark/validate-maze.mjs     # layout shape, pellet reachability, house sealed behind the gate, GHOST_HOUSE constants
-node benchmark/validate-siren.mjs    # siren lifecycle: lazy ctx, arms on first key, pause/resume
+node benchmark/validate-siren.mjs    # siren lifecycle: gesture-gated READY, arms on first key, pause/resume
 ```
 
 ## Automated Score (grade.sh, 158 pts + 10 optional playwright)

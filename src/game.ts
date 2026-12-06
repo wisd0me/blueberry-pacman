@@ -77,6 +77,15 @@ export class Game {
   private sirenTimer = 0;
   private time = 0;
   private levelFlash = false;
+  /**
+   * The page-load READY holds until the first gesture. Browsers refuse any
+   * sound before a click/keypress (autoplay policy), and the opening —
+   * READY flip, siren, first bites — used to play out entirely silently
+   * while nobody had touched anything yet. Frozen READY + "CLICK OR PRESS
+   * ANY KEY" means the run's very first sound is the run's real start.
+   * Gates call startGame() programmatically, which never arms this flag.
+   */
+  private waitingForGesture = false;
 
   constructor(canvas: HTMLCanvasElement, audio: AudioEngine, ui: GameUiCallbacks) {
     const ctx = canvas.getContext('2d');
@@ -86,8 +95,17 @@ export class Game {
     this.ui = ui;
     this.highScore = this.loadHighScore();
     this.startGame();
+    // The page-load run waits for a gesture; restarts via startGame()
+    // (PLAY AGAIN button — itself a gesture) never re-arm this.
+    this.waitingForGesture = true;
     window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('pointerdown', this.onPointerDown);
   }
+
+  private onPointerDown = (): void => {
+    this.audio.unlock();
+    this.waitingForGesture = false;
+  };
 
   private loadHighScore(): number {
     try {
@@ -124,6 +142,7 @@ export class Game {
   }
 
   startGame(): void {
+    this.waitingForGesture = false; // programmatic entry (gates, PLAY AGAIN gesture)
     this.score = 0;
     this.lives = 3;
     this.level = 1;
@@ -157,6 +176,7 @@ export class Game {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     this.audio.unlock();
+    this.waitingForGesture = false;
     // Held keys must not machine-gun the toggles: OS key repeat fires
     // keydown at ~30 Hz, so a pressed-and-held P strobed pause/resume (with
     // siren start/stop spam) and a held M flickered mute. Directional keys
@@ -228,6 +248,7 @@ export class Game {
     }
     switch (this.state) {
       case 'ready':
+        if (this.waitingForGesture) break; // hold the opening until a click/keypress
         this.readyTimer -= dt;
         if (this.readyTimer <= 0) {
           this.setState('playing');
@@ -513,6 +534,7 @@ export class Game {
       frightFlashing: this.ai.frightenedEndingSoon(),
       deathProgress: this.state === 'dying' ? Math.min(1, this.deathTimer / DEATH_DURATION) : 0,
       levelFlash: this.levelFlash,
+      startHint: this.waitingForGesture,
     });
   }
 
@@ -565,6 +587,7 @@ export class Game {
 
   destroy(): void {
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerdown', this.onPointerDown);
     this.audio.stopSiren();
   }
 }
