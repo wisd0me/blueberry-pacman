@@ -74,8 +74,14 @@ export function bonusSpawnPx(): { x: number; y: number } {
   return { x: (BONUS_TILE.col + 0.5) * TILE, y: (BONUS_TILE.row + 0.5) * TILE };
 }
 
-/** public/pix/elogo.svg intrinsic ratio (~0.728). */
-export const ELOGO_ASPECT = 418 / 574;
+/**
+ * public/pix/elogo.svg intrinsic viewBox size. If the artwork is ever
+ * re-cropped, update this pair together — validate-bonus re-reads the file's
+ * viewBox and fails the moment these drift from the asset.
+ */
+export const ELOGO_SVG_W = 35.172733;
+export const ELOGO_SVG_H = 32.000019;
+export const ELOGO_ASPECT = ELOGO_SVG_W / ELOGO_SVG_H;
 
 /** The easter egg draws 8% taller than a standard fruit icon. */
 export const ELOGO_HEIGHT_BOOST = 1.08;

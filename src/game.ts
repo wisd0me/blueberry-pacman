@@ -645,6 +645,7 @@ export class Game {
       ghosts: this.ghosts,
       particles: this.particles,
       popups: this.popups,
+      bonus: this.bonus,
       hud: {
         score: this.score,
         highScore: this.highScore,

@@ -10,7 +10,8 @@
  *      (classic 0.29 / 0.70 ratios — never hardcoded 70/170)
  *   3. the bonus spawn tile is an open, dot-free, non-gate, non-tunnel tile
  *      below the ghost house that Pac-Man can actually reach from spawn
- *   4. elogo sprite sizing: 8% height boost, 418:574 aspect, never squashed
+ *   4. elogo sprite sizing: 8% height boost, aspect synced to the SVG
+ *      viewBox in public/pix (drift = squash = FAIL), never squashed
  *   5. timing/life constants (9.33..10.0s window, 10000-pt 1UP)
  * and, driving the real Game headless (siren-gate harness):
  *   6. spawns fire exactly at 29%/70% of the live pellet total
@@ -234,13 +235,20 @@ check('bonus spawn tile is open, dot-free, non-tunnel, reachable', () => {
   return `(${col},${row}) centre @ (${px.x.toFixed(1)},${px.y.toFixed(1)}), reachable`;
 });
 
-check('elogo sizing keeps the 418:574 aspect', () => {
+check('elogo sizing matches the bundled SVG viewBox (never squashed)', () => {
+  const svg = fs.readFileSync(path.join(root, 'public/pix/elogo.svg'), 'utf8');
+  const m = svg.match(/viewBox="\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)"/);
+  if (!m) throw new Error('no usable viewBox in public/pix/elogo.svg');
+  const svgW = Number(m[1]);
+  const svgH = Number(m[2]);
+  if (Math.abs(B.ELOGO_SVG_W - svgW) > 1e-6 || Math.abs(B.ELOGO_SVG_H - svgH) > 1e-6) {
+    throw new Error(`ELOGO_SVG_W/H (${B.ELOGO_SVG_W}×${B.ELOGO_SVG_H}) drifted from the file (${svgW}×${svgH})`);
+  }
   const iconH = 12;
   const { w, h } = B.elogoDrawSize(iconH);
-  if (Math.abs(h - iconH * 1.08) > 1e-9) throw new Error(`h=${h}, expected ${iconH * 1.08}`);
-  if (Math.abs(w / h - 418 / 574) > 1e-9) throw new Error(`w/h=${w / h}, expected ${418 / 574}`);
-  if (Math.abs(B.ELOGO_ASPECT - 418 / 574) > 1e-12) throw new Error('ELOGO_ASPECT constant drifted');
-  return `icon ${iconH}px → ${w.toFixed(2)}x${h.toFixed(2)} (never squashed)`;
+  if (Math.abs(h - iconH * B.ELOGO_HEIGHT_BOOST) > 1e-9) throw new Error(`h=${h}, expected ${iconH * B.ELOGO_HEIGHT_BOOST}`);
+  if (Math.abs(w / h - svgW / svgH) > 1e-9) throw new Error(`draw w/h=${w / h}, expected SVG aspect ${svgW / svgH} — the blit would squash`);
+  return `file ${svgW}×${svgH} ↔ draw ${w.toFixed(2)}×${h.toFixed(2)} in sync`;
 });
 
 check('timing and 1UP constants', () => {

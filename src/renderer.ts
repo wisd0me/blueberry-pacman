@@ -13,6 +13,8 @@ import {
 } from './types.ts';
 import { Maze } from './maze.ts';
 import type { GameState } from './types.ts';
+import type { ActiveBonus, BonusName } from './bonus.ts';
+import { elogoDrawSize } from './bonus.ts';
 
 export const HUD_H = 42;
 /** UI typeface (see @font-face in index.html); sans-mono stack until/unless it loads. */
@@ -55,6 +57,8 @@ export interface FrameData {
   levelFlash: boolean;
   /** True while the initial READY holds for the first user gesture (see Game). */
   startHint: boolean;
+  /** Live maze bonus item (see bonus.ts) drawn below Pac-Man, or null. */
+  bonus: ActiveBonus | null;
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
@@ -63,6 +67,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
   ctx.translate(0, HUD_H);
   drawMaze(ctx, f);
   drawPellets(ctx, f);
+  drawBonus(ctx, f);
   drawParticles(ctx, f.particles);
   if (f.state !== 'dying') {
     if (!f.frozenGhost) drawPacman(ctx, f.pac, 1, 0);
@@ -476,6 +481,219 @@ function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): vo
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
+
+// ── Bonus item sprites ─────────────────────────────────────────────────
+// Fruit is static art like the berry: rasterise once per name (and device
+// scale), blit per frame. 'elogo' blits the supplied SVG once it loads — the
+// Image is built lazily (never at module scope: the headless gates bundle
+// this file) and a procedural blueberry stands in until/unless it does.
+
+const BONUS_ICON = 16; // logical px box for standard fruit
+
+const BONUS_NAMES: BonusName[] = [
+  'cherry',
+  'strawberry',
+  'orange',
+  'apple',
+  'melon',
+  'elogo',
+  'bell',
+  'key',
+];
+
+interface BonusSprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
+const bonusSprites = new Map<BonusName, BonusSprite>();
+let bonusSpriteScale = 0;
+let elogoImage: HTMLImageElement | null = null;
+let elogoLoadAttempted = false;
+
+function ensureBonusSprites(sx: number, sy: number): void {
+  const scale = sx * 100 + sy;
+  if (bonusSpriteScale !== scale) {
+    bonusSprites.clear();
+    bonusSpriteScale = scale;
+  }
+  if (!elogoLoadAttempted) {
+    elogoLoadAttempted = true;
+    if (typeof Image !== 'undefined') {
+      const img = new Image();
+      img.onload = () => {
+        elogoImage = img;
+        bonusSprites.delete('elogo'); // re-raster with the real logo
+      };
+      const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+      img.src = `${base}pix/elogo.svg`;
+    }
+  }
+  for (const name of BONUS_NAMES) {
+    if (!bonusSprites.has(name)) bonusSprites.set(name, rasterBonus(name, sx, sy));
+  }
+}
+
+function rasterBonus(name: BonusName, sx: number, sy: number): BonusSprite {
+  const size = name === 'elogo' ? elogoDrawSize(BONUS_ICON) : { w: BONUS_ICON, h: BONUS_ICON };
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(size.w * sx));
+  canvas.height = Math.max(1, Math.ceil(size.h * sy));
+  const bctx = canvas.getContext('2d');
+  if (!bctx) throw new Error('2D canvas context unavailable');
+  bctx.setTransform(sx, 0, 0, sy, 0, 0);
+  if (name === 'elogo' && elogoImage) {
+    bctx.drawImage(elogoImage, 0, 0, size.w, size.h);
+    return { canvas, w: size.w, h: size.h };
+  }
+  drawBonusArt(bctx, name, size.w / 2, size.h / 2, Math.min(size.w, size.h) / 2);
+  return { canvas, w: size.w, h: size.h };
+}
+
+function drawBonus(ctx: CanvasRenderingContext2D, f: FrameData): void {
+  const b = f.bonus;
+  if (!b) return;
+  // Classic end-of-life blink: 4 Hz flashes over the last two seconds.
+  if (b.timer < 2 && Math.floor(f.time * 8) % 2 === 0) return;
+  const t = ctx.getTransform();
+  ensureBonusSprites(t.a, t.d);
+  const sp = bonusSprites.get(b.name)!;
+  ctx.drawImage(sp.canvas, b.x - sp.w / 2, b.y - sp.h / 2, sp.w, sp.h);
+}
+
+/** Tiny flat-colour arcade fruit, centred in a 2r box. */
+function drawBonusArt(
+  ctx: CanvasRenderingContext2D,
+  name: BonusName,
+  cx: number,
+  cy: number,
+  r: number,
+): void {
+  const dot = (x: number, y: number, rad: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  const gloss = (x: number, y: number, rad: number) => dot(x, y, rad, 'rgba(255,255,255,0.75)');
+  switch (name) {
+    case 'cherry': {
+      const cr = r * 0.34;
+      ctx.strokeStyle = '#3ecf6a';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.38, cy + r * 0.1);
+      ctx.quadraticCurveTo(cx - r * 0.1, cy - r * 0.85, cx + r * 0.18, cy - r * 0.72);
+      ctx.moveTo(cx + r * 0.3, cy + r * 0.18);
+      ctx.quadraticCurveTo(cx + r * 0.35, cy - r * 0.4, cx + r * 0.18, cy - r * 0.72);
+      ctx.stroke();
+      dot(cx - r * 0.38, cy + r * 0.34, cr, '#ff3b30');
+      dot(cx + r * 0.3, cy + r * 0.42, cr, '#ff3b30');
+      gloss(cx - r * 0.48, cy + r * 0.24, cr * 0.22);
+      gloss(cx + r * 0.2, cy + r * 0.32, cr * 0.22);
+      break;
+    }
+    case 'strawberry': {
+      ctx.fillStyle = '#ff5a6e';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + r * 0.78);
+      ctx.quadraticCurveTo(cx - r * 0.78, cy + r * 0.15, cx - r * 0.5, cy - r * 0.32);
+      ctx.quadraticCurveTo(cx, cy - r * 0.6, cx + r * 0.5, cy - r * 0.32);
+      ctx.quadraticCurveTo(cx + r * 0.78, cy + r * 0.15, cx, cy + r * 0.78);
+      ctx.fill();
+      for (const [ox, oy] of [[-0.25, -0.05], [0.22, 0.02], [0, 0.28], [-0.32, 0.3], [0.3, 0.32]] as const) {
+        dot(cx + ox * r, cy + oy * r, r * 0.07, '#ffd93d');
+      }
+      ctx.fillStyle = '#3ecf6a';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - r * 0.44, r * 0.5, r * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'orange': {
+      dot(cx, cy + r * 0.06, r * 0.66, '#ff9f0a');
+      ctx.fillStyle = '#3ecf6a';
+      ctx.beginPath();
+      ctx.ellipse(cx + r * 0.24, cy - r * 0.6, r * 0.3, r * 0.13, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      gloss(cx - r * 0.24, cy - r * 0.2, r * 0.14);
+      break;
+    }
+    case 'apple': {
+      ctx.fillStyle = '#ff3b30';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + r * 0.12, r * 0.68, r * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8b5a2b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r * 0.42);
+      ctx.lineTo(cx + r * 0.08, cy - r * 0.78);
+      ctx.stroke();
+      ctx.fillStyle = '#3ecf6a';
+      ctx.beginPath();
+      ctx.ellipse(cx + r * 0.3, cy - r * 0.62, r * 0.28, r * 0.12, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      gloss(cx - r * 0.26, cy - r * 0.14, r * 0.14);
+      break;
+    }
+    case 'melon': {
+      dot(cx, cy + r * 0.06, r * 0.68, '#3ecf6a');
+      ctx.fillStyle = '#1e7d3e';
+      for (const k of [-0.44, 0, 0.44]) {
+        const ox = k * r * 0.68;
+        const oy = Math.sqrt(Math.max(0, (r * 0.68) ** 2 - ox * ox));
+        ctx.beginPath();
+        ctx.ellipse(cx + ox, cy + r * 0.06, Math.max(0.7, r * 0.09), oy, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#8b5a2b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r * 0.58);
+      ctx.lineTo(cx, cy - r * 0.78);
+      ctx.stroke();
+      break;
+    }
+    case 'elogo': {
+      drawBerry(ctx, cx, cy, r * 0.62); // fallback until the SVG image lands
+      break;
+    }
+    case 'bell': {
+      ctx.fillStyle = '#ffd60a';
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.55, cy + r * 0.28);
+      ctx.quadraticCurveTo(cx - r * 0.55, cy - r * 0.62, cx, cy - r * 0.62);
+      ctx.quadraticCurveTo(cx + r * 0.55, cy - r * 0.62, cx + r * 0.55, cy + r * 0.28);
+      ctx.lineTo(cx + r * 0.72, cy + r * 0.46);
+      ctx.lineTo(cx - r * 0.72, cy + r * 0.46);
+      ctx.closePath();
+      ctx.fill();
+      dot(cx, cy + r * 0.62, r * 0.14, '#8b5a2b');
+      gloss(cx - r * 0.24, cy - r * 0.3, r * 0.12);
+      break;
+    }
+    case 'key': {
+      ctx.strokeStyle = '#e8e8f0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy - r * 0.34, r * 0.3, 0, Math.PI * 2);
+      ctx.moveTo(cx, cy - r * 0.04);
+      ctx.lineTo(cx, cy + r * 0.72);
+      ctx.moveTo(cx, cy + r * 0.4);
+      ctx.lineTo(cx + r * 0.34, cy + r * 0.4);
+      ctx.moveTo(cx, cy + r * 0.72);
+      ctx.lineTo(cx + r * 0.26, cy + r * 0.72);
+      ctx.stroke();
+      break;
+    }
+    default: {
+      const exhaustive: never = name; // new BonusName must draw something
+      throw new Error(`bonus sprite art missing for "${exhaustive}"`);
+    }
+  }
 }
 
 function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
