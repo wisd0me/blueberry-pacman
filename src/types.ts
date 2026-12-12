@@ -1,3 +1,5 @@
+import type { BonusName } from './bonus.ts'; // type-only: bonus.ts imports TILE from here
+
 export const TILE = 18;
 export const COLS = 28;
 export const ROWS = 31;
@@ -168,6 +170,8 @@ export interface HudData {
   highScore: number;
   lives: number;
   level: number;
+  /** Distinct bonus-per-level for the bottom history band (see bonus.ts). */
+  bonusHistory: BonusName[];
 }
 
 export function pixelToCol(x: number): number {

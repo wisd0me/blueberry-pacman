@@ -28,14 +28,16 @@ import {
   stepGhost,
   stepPacman,
 } from './entities.ts';
-import { drawFrame, HUD_H } from './renderer.ts';
+import { drawFrame, HUD_H, BAND_H } from './renderer.ts';
 import {
   ActiveBonus,
   BONUS_LIFE_MAX,
   BONUS_LIFE_MIN,
   BONUS_TILE,
   ONE_UP_SCORE,
+  BonusName,
   bonusForLevel,
+  bonusHistoryNames,
   bonusSpawnPx,
   bonusSpawnThresholds,
 } from './bonus.ts';
@@ -86,6 +88,9 @@ export class Game {
    */
   private bonus: ActiveBonus | null = null;
   private bonusSpawns = 0;
+  /** Bottom band history, rebuilt only on level change (buildFrame runs 60×/s). */
+  private bonusHistory: BonusName[] = [];
+  private historyLevel = 0;
   private oneUpAwarded = false;
   private ghostCombo = 0;
   /** Remaining hitstop seconds after eating a frightened ghost (0 = no freeze). */
@@ -224,6 +229,15 @@ export class Game {
       this.popups.push({ x, y, value, life: SCORE_POPUP_LIFE });
       this.audio.bonusPickup();
     }
+  }
+
+  /** Rebuilds the cached strip when the level changed; free otherwise. */
+  private cachedBonusHistory(): BonusName[] {
+    if (this.historyLevel !== this.level) {
+      this.historyLevel = this.level;
+      this.bonusHistory = bonusHistoryNames(this.level);
+    }
+    return this.bonusHistory;
   }
 
   private setState(s: GameState): void {
@@ -651,6 +665,7 @@ export class Game {
         highScore: this.highScore,
         lives: Math.max(0, this.lives),
         level: this.level,
+        bonusHistory: this.cachedBonusHistory(),
       },
       state: this.state,
       frozenGhost: this.frozenGhost,
@@ -720,4 +735,4 @@ export class Game {
   }
 }
 
-export const GAME_VIEW_HEIGHT = HUD_H + ROWS * TILE;
+export const GAME_VIEW_HEIGHT = HUD_H + ROWS * TILE + BAND_H;

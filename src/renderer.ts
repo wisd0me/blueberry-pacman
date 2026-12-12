@@ -17,6 +17,8 @@ import type { ActiveBonus, BonusName } from './bonus.ts';
 import { elogoDrawSize } from './bonus.ts';
 
 export const HUD_H = 42;
+/** Arcade-style bottom chrome: the level bonus-history band (mirrors HUD_H). */
+export const BAND_H = HUD_H;
 /** UI typeface (see @font-face in index.html); sans-mono stack until/unless it loads. */
 const UI_FONT =
   '"BlueberryUI", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
@@ -62,7 +64,7 @@ export interface FrameData {
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
-  ctx.clearRect(0, 0, W, HUD_H + ROWS * TILE);
+  ctx.clearRect(0, 0, W, HUD_H + ROWS * TILE + BAND_H);
   ctx.save();
   ctx.translate(0, HUD_H);
   drawMaze(ctx, f);
@@ -81,6 +83,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
   drawPopups(ctx, f.popups);
   ctx.restore();
   drawHud(ctx, f.hud);
+  drawBonusBand(ctx, f);
   drawOverlay(ctx, f.state, f.startHint, f.time);
 }
 
@@ -490,6 +493,9 @@ function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): vo
 // this file) and a procedural blueberry stands in until/unless it does.
 
 const BONUS_ICON = 16; // logical px box for standard fruit
+/** Rendered size in the footer band (42px tall — fruit finally gets room). */
+const BAND_ICON = 28;
+const BAND_ICON_GAP = 8;
 
 const BONUS_NAMES: BonusName[] = [
   'cherry',
@@ -696,6 +702,46 @@ function drawBonusArt(
   }
 }
 
+/**
+ * Bottom chrome, arcade layout: Pac-Man lives rear-left (little pac icons),
+ * one icon per distinct bonus level played rear-right.
+ */
+function drawBonusBand(ctx: CanvasRenderingContext2D, f: FrameData): void {
+  const top = HUD_H + ROWS * TILE;
+  ctx.save();
+  ctx.fillStyle = 'rgba(9,7,26,0.9)';
+  ctx.fillRect(0, top, W, BAND_H);
+  ctx.strokeStyle = 'rgba(143,107,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, top + 0.5);
+  ctx.lineTo(W, top + 0.5);
+  ctx.stroke();
+  const t = ctx.getTransform();
+  ensureBonusSprites(t.a, t.d);
+  const cy = top + BAND_H / 2;
+  // Lives, rear-left — the arcade's corner.
+  ctx.fillStyle = '#7f8cff';
+  for (let i = 0; i < f.hud.lives; i++) {
+    const lx = 16 + 7 + i * 22;
+    ctx.beginPath();
+    ctx.moveTo(lx, cy);
+    ctx.arc(lx, cy, 7, Math.PI * 0.25, Math.PI * 1.75);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Bonus history, rear-right: right-aligned block, oldest→newest left→right.
+  const k = BAND_ICON / BONUS_ICON;
+  const n = f.hud.bonusHistory.length;
+  f.hud.bonusHistory.forEach((name, i) => {
+    const sp = bonusSprites.get(name);
+    if (!sp) return;
+    const x = W - 14 - BAND_ICON / 2 - (n - 1 - i) * (BAND_ICON + BAND_ICON_GAP);
+    ctx.drawImage(sp.canvas, x - (sp.w * k) / 2, cy - (sp.h * k) / 2, sp.w * k, sp.h * k);
+  });
+  ctx.restore();
+}
+
 function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
   ctx.save();
   ctx.font = `15px ${UI_FONT}`;
@@ -712,11 +758,13 @@ function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.save();
   ctx.font = `bold 13px ${UI_FONT}`;
   ctx.textBaseline = 'middle';
-  // Two-column header: the value column is placed from the measured width of the
-  // widest label, so a 7+ digit high score can never grow back into the text.
+  // Two-column header: HIGH SCORE leads (topmost), the live score sits
+  // label-less beneath it. The value column is placed from the measured width
+  // of the widest label, so a 7+ digit high score can never grow back into
+  // the text.
   const rows: Array<[string, number, number]> = [
-    ['SCORE', hud.score, 12],
-    ['HIGH SCORE', hud.highScore, 30],
+    ['HIGH SCORE', hud.highScore, 12],
+    ['', hud.score, 30],
   ];
   const labelX = 16;
   const valueX = labelX + Math.max(...rows.map(([l]) => ctx.measureText(l).width)) + 12;
@@ -726,26 +774,14 @@ function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.fillStyle = '#eae6ff';
   for (const [, value, y] of rows) ctx.fillText(String(value).padStart(6, '0'), valueX, y);
 
+  // Right column, arcade-menu style: title on row 1, LEVEL on row 2, both
+  // right-aligned off the fixed edge. Nothing is measured or clamped — the
+  // score column would need ten-digit scores to grow into it, so collision
+  // is structurally impossible.
   ctx.fillStyle = '#8f86c9';
-  ctx.textAlign = 'center';
-  // Nudge past the score column by one glyph — the wide typeface eats the old
-  // +40 clearance when HIGH SCORE's value column grows (measured, so it stays
-  // right regardless of which font actually loaded).
-  const titleX = W / 2 + 40 + ctx.measureText('0').width;
-  ctx.fillText('BLUEBERRY PAC-MAN', titleX, 12);
-  ctx.fillText(`LEVEL ${hud.level}`, titleX, 30);
-
-  // Lives as little pac icons
-  ctx.fillStyle = '#7f8cff';
-  for (let i = 0; i < hud.lives; i++) {
-    const lx = W - 24 - i * 22;
-    const ly = 21;
-    ctx.beginPath();
-    ctx.moveTo(lx, ly);
-    ctx.arc(lx, ly, 7, Math.PI * 0.25, Math.PI * 1.75);
-    ctx.closePath();
-    ctx.fill();
-  }
+  ctx.textAlign = 'right';
+  ctx.fillText('BLUEBERRY PAC-MAN', W - 16, 12);
+  ctx.fillText(`LEVEL ${hud.level}`, W - 16, 30);
   ctx.restore();
 }
 

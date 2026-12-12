@@ -3,7 +3,8 @@
  * Blueberry Pac-Man — display-scale validation gate (developer-side).
  *
  * Guards the scaling contract:
- *   - the game ALWAYS draws in the logical 504x600 space (TILE, px/s speeds and
+ *   - the game ALWAYS draws in the logical grid space (COLS×TILE + HUD_H +
+ *     BAND_H; TILE, px/s speeds and
  *     tile-centre snapping are untouched by scaling);
  *   - the default display scale is 1.18 (~18% larger) and shrinks to fit small
  *     windows instead of clipping;
@@ -30,7 +31,10 @@ const check = (name, ok, detail = '') => {
 
 const SCR = await build({
   stdin: {
-    contents: `export * from ${JSON.stringify(path.join(root, 'src', 'scale.ts'))};`,
+    contents:
+      `export * from ${JSON.stringify(path.join(root, 'src', 'scale.ts'))};` +
+      `export { TILE, COLS, ROWS } from ${JSON.stringify(path.join(root, 'src', 'types.ts'))};` +
+      `export { HUD_H, BAND_H } from ${JSON.stringify(path.join(root, 'src', 'renderer.ts'))};`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -78,8 +82,8 @@ try {
   const S = await import(pathToFileURL(outFile).href);
 
   check(
-    'logical space is the untouched 504x600 grid',
-    S.LOGICAL_W === 28 * 18 && S.LOGICAL_H === 42 + 31 * 18,
+    'logical space is the grid + HUD + band, derived from the exports themselves',
+    S.LOGICAL_W === S.TILE * S.COLS && S.LOGICAL_H === S.HUD_H + S.ROWS * S.TILE + S.BAND_H,
     `${S.LOGICAL_W}x${S.LOGICAL_H}`
   );
   check('default display scale is ~18% larger', Math.abs(S.DEFAULT_DISPLAY_SCALE - 1.18) < 1e-9, String(S.DEFAULT_DISPLAY_SCALE));
@@ -92,8 +96,8 @@ try {
   );
   check(
     'backing store grows with the scale (crisp, not stretched)',
-    big.backingWidth > 504 && big.backingHeight > 600,
-    `${big.backingWidth}x${big.backingHeight} > 504x600`
+    big.backingWidth > S.LOGICAL_W && big.backingHeight > S.LOGICAL_H,
+    `${big.backingWidth}x${big.backingHeight} > ${S.LOGICAL_W}x${S.LOGICAL_H}`
   );
   check(
     'context transform maps logical units onto the backing store',
@@ -103,7 +107,8 @@ try {
   );
   check(
     'applied scale is readable from the DOM for graders',
-    env.canvas.dataset.displayScale === String(big.scale) && env.canvas.dataset.logicalSize === '504x600',
+    env.canvas.dataset.displayScale === String(big.scale) &&
+      env.canvas.dataset.logicalSize === `${S.LOGICAL_W}x${S.LOGICAL_H}`,
     `data-display-scale=${env.canvas.dataset.displayScale} data-logical-size=${env.canvas.dataset.logicalSize}`
   );
 
@@ -120,8 +125,11 @@ try {
   const pinned = use(makeEnv({ search: '?scale=1', innerWidth: 700, innerHeight: 760 }));
   const one = S.fitCanvas(pinned.canvas, pinned.ctx);
   check(
-    'grader can pin the scale with ?scale=1 for a pixel-exact 504x600 box',
-    Math.abs(one.scale - 1) < 1e-9 && one.cssWidth === 504 && one.cssHeight === 600 && one.backingWidth === 504,
+    'grader can pin the scale with ?scale=1 for a pixel-exact logical box',
+    Math.abs(one.scale - 1) < 1e-9 &&
+      one.cssWidth === S.LOGICAL_W &&
+      one.cssHeight === S.LOGICAL_H &&
+      one.backingWidth === S.LOGICAL_W,
     `css ${one.cssWidth}x${one.cssHeight} backing ${one.backingWidth}x${one.backingHeight}`
   );
 

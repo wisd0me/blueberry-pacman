@@ -1,5 +1,5 @@
 import { COLS, DEFAULT_DISPLAY_SCALE, ROWS, TILE } from './types.ts';
-import { HUD_H } from './renderer.ts';
+import { HUD_H, BAND_H } from './renderer.ts';
 
 /**
  * Display scaling — the ONLY place that knows the game is drawn bigger than its
@@ -12,7 +12,7 @@ import { HUD_H } from './renderer.ts';
  * no matter what scale is in effect.
  */
 export const LOGICAL_W = COLS * TILE; // 504
-export const LOGICAL_H = HUD_H + ROWS * TILE; // 600
+export const LOGICAL_H = HUD_H + ROWS * TILE + BAND_H; // HUD + maze + footer band
 export { DEFAULT_DISPLAY_SCALE } from './types.ts';
 
 export const SCALE_QUERY_PARAM = 'scale';

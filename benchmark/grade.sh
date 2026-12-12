@@ -78,7 +78,7 @@ check "grading interface + maze validation" 15 npx -y tsx "$MAZE_MJS" "$WS"
 rm -f "$MAZE_MJS"
 
 # --- DOM contract (5) ---
-check_eval "canvas #game 504x600" 2 "grep -Eq 'id=\"game\"' index.html && grep -Eq 'width=\"504\"' index.html && grep -Eq 'height=\"600\"' index.html"
+check_eval "canvas #game 504x626" 2 "grep -Eq 'id=\"game\"' index.html && grep -Eq 'width=\"504\"' index.html && grep -Eq 'height=\"626\"' index.html"
 check_eval "mute + play-again + hints" 3 "grep -q 'mute-btn' index.html && grep -q 'play-again-btn' index.html && grep -Eqi 'ARROWS|WASD' index.html"
 check_eval "display scale parameter (default 1.18, grader-settable)" 3 "grep -Eq 'DEFAULT_DISPLAY_SCALE *= *1\\.18' src/*.ts && grep -Eq \"SCALE_QUERY_PARAM|'scale'\" src/*.ts && grep -Eq 'displayScale' src/*.ts"
 
@@ -164,7 +164,7 @@ const blank = await page.evaluate(() => {
   for (let i = 0; i < d.length; i += 4) if (d[i] > 40 || d[i + 1] > 40 || d[i + 2] > 60) return false;
   return true;
 });
-// Scale contract: the logical drawing space stays 504x600 while the CSS box
+// Scale contract: the logical drawing space stays 504x626 while the CSS box
 // follows a grader-settable scale (`?scale=`), reported back on the DOM.
 const scaleProbe = async (query) => {
   await page.goto(`http://localhost:${port}/${query}`);
@@ -185,12 +185,12 @@ const at118 = await scaleProbe('?scale=1.18');
 const at1 = await scaleProbe('?scale=1');
 const scaleOk =
   Math.abs(at118.w / 504 - 1.18) < 0.01 &&
-  Math.abs(at118.h / 600 - 1.18) < 0.01 &&
+  Math.abs(at118.h / 626 - 1.18) < 0.01 &&
   at118.backing > 504 &&
   at118.reported === '1.18' &&
-  at118.logical === '504x600' &&
+  at118.logical === '504x626' &&
   Math.abs(at1.w - 504) < 0.5 &&
-  Math.abs(at1.h - 600) < 0.5 &&
+  Math.abs(at1.h - 626) < 0.5 &&
   at1.backing === 504;
 await browser.close(); srv.close();
 if (errors.length) { console.error(errors[0]); process.exit(1); }

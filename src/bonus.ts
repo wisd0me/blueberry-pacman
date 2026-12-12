@@ -100,3 +100,18 @@ export interface ActiveBonus {
   y: number;
   timer: number;
 }
+
+/**
+ * Level history strip (arcade bottom band): one icon per DISTINCT bonus for
+ * every level played — levels 3-4 share the orange slot, so the strip grows
+ * by one icon at 1,2,3,5,7,9,11,13 and caps naturally at eight.
+ */
+export function bonusHistoryNames(level: number): BonusName[] {
+  const out: BonusName[] = [];
+  const max = Math.max(1, Math.floor(level));
+  for (let l = 1; l <= max; l++) {
+    const name = bonusForLevel(l).name;
+    if (out[out.length - 1] !== name) out.push(name);
+  }
+  return out;
+}

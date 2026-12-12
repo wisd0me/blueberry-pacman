@@ -251,6 +251,19 @@ check('elogo sizing matches the bundled SVG viewBox (never squashed)', () => {
   return `file ${svgW}×${svgH} ↔ draw ${w.toFixed(2)}×${h.toFixed(2)} in sync`;
 });
 
+check('level history strip: distinct icons, natural cap of 8', () => {
+  const h = (l) => B.bonusHistoryNames(l).join(',');
+  if (h(1) !== 'cherry') throw new Error(`level 1: ${h(1)}`);
+  if (h(3) !== 'cherry,strawberry,orange') throw new Error(`level 3: ${h(3)}`);
+  if (h(5) !== 'cherry,strawberry,orange,apple') throw new Error(`level 5: ${h(5)}`);
+  if (h(10) !== 'cherry,strawberry,orange,apple,melon,elogo') throw new Error(`level 10: ${h(10)}`);
+  const full = 'cherry,strawberry,orange,apple,melon,elogo,bell,key';
+  if (h(13) !== full) throw new Error(`level 13: ${h(13)}`);
+  if (h(99) !== full) throw new Error(`level 99: ${h(99)}`);
+  if (B.bonusHistoryNames(0).join() !== 'cherry') throw new Error('level 0 must clamp');
+  return '8 distinct slots, key caps the strip';
+});
+
 check('timing and 1UP constants', () => {
   if (!(B.BONUS_LIFE_MIN >= 9.0 && B.BONUS_LIFE_MIN < B.BONUS_LIFE_MAX && B.BONUS_LIFE_MAX <= 10.5)) {
     throw new Error(`bonus life window [${B.BONUS_LIFE_MIN},${B.BONUS_LIFE_MAX}] outside 9..10.5s`);
