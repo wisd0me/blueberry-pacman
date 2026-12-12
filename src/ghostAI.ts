@@ -59,6 +59,13 @@ export class GhostAI {
   private modeTimer = SCHEDULE[0];
   frightTimer = 0;
   level = 1;
+  /**
+   * Xorshift32 state for junction tie-breaks. The arcade breaks distance ties
+   * with pseudo-randomness so ghosts don't march in lockstep at symmetric
+   * junctions; ours is SEEDED per reset (level-derived) so a level's ghost
+   * choreography replays identically — gates and debugging keep that.
+   */
+  private tieSeed = 0;
 
   reset(level: number): void {
     this.level = level;
@@ -66,6 +73,9 @@ export class GhostAI {
     this.scheduleIndex = 0;
     this.modeTimer = SCHEDULE[0];
     this.frightTimer = 0;
+    // Knuth multiply + golden-ratio constant: distinct levels get distant
+    // seeds, and the fallback keeps the state non-zero (xorshift requirement).
+    this.tieSeed = (Math.imul(level, 2654435761) >>> 0) || 0x9e3779b9;
   }
 
   get frightened(): boolean {
@@ -179,7 +189,7 @@ export class GhostAI {
       if (all.length === 0) return 'none';
       return all[0];
     }
-    let best = options[0];
+    let best: Direction[] = [];
     let bestDist = Infinity;
     for (const d of options) {
       const v = DIR_VECTORS[d];
@@ -190,10 +200,23 @@ export class GhostAI {
       const dist = dx * dx + dy * dy;
       if (dist < bestDist) {
         bestDist = dist;
-        best = d;
+        best = [d];
+      } else if (dist === bestDist) {
+        best.push(d);
       }
     }
-    return best;
+    if (best.length === 1) return best[0];
+    return best[this.nextTieRoll(best.length)];
+  }
+
+  /** Seeded xorshift roll in [0, n) — consumed once per broken tie. */
+  private nextTieRoll(n: number): number {
+    let s = this.tieSeed;
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    this.tieSeed = s >>> 0;
+    return Math.floor((this.tieSeed / 0x100000000) * n);
   }
 }
 

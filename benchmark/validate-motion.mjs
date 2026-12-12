@@ -425,6 +425,46 @@ await checkAsync('cornering: PRE/POST = 0 restores strict centre turning', async
   return `strict turning restored (frame ${strictFrame})`;
 });
 
+// 13. Junction ties: distance ties at symmetric junctions must break with
+//     seeded noise (arcade jitter), never fixed order — yet a level's tie
+//     choreography must replay identically for the same seed.
+check('junction tiebreak: seeded noise, reproducible per level', () => {
+  const m = new Maze();
+  let spot = null;
+  outer: for (let r = 1; r < 30; r++) {
+    for (let c = 1; c < 27; c++) {
+      if (canGo(m, c, r, 'up', false) && canGo(m, c, r, 'down', false) && canGo(m, c, r, 'left', false)) {
+        spot = { c, r };
+        break outer;
+      }
+    }
+  }
+  if (!spot) throw new Error('no 3-way junction to test ties on');
+  const { c, r } = spot;
+  // Pac sits at (c-1, r+1): from the junction BOTH down (c,r+1) and left
+  // (c-1,r) are exactly 1 tile away — a guaranteed tie. Up is 5.
+  const seq = (level) => {
+    const ai = new GhostAI();
+    ai.reset(level);
+    const g = createGhost('blinky', 'chase');
+    g.x = center(c); g.y = center(r); g.dir = 'left';
+    const p = createPacman(1);
+    p.x = center(c - 1); p.y = center(r + 1);
+    const out = [];
+    for (let i = 0; i < 24; i++) out.push(ai.decide(g, m, p, g, c, r));
+    return out;
+  };
+  const a = seq(1), b = seq(1), d = seq(2);
+  for (const pick of [...a, ...b, ...d]) {
+    if (pick !== 'down' && pick !== 'left') throw new Error(`tie pick '${pick}' is not a tied option`);
+  }
+  if (a.join(',') !== b.join(',')) throw new Error('same level produced different tie sequences — jitter is not seeded');
+  const seen = new Set([...a, ...b, ...d]);
+  if (!(seen.has('down') && seen.has('left'))) throw new Error(`ties only ever broke one way (${[...seen]}) — fixed-order pick is back`);
+  if (a.join(',') === d.join(',')) throw new Error('levels 1 and 2 share a tie sequence — seed ignores level');
+  return `24 tie rolls per level, both ways chosen, level-deterministic`;
+});
+
 if (failed === 0) {
   console.log('validate-motion: PASS');
   for (const line of results) console.log('  ' + line);
