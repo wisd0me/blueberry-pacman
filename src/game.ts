@@ -29,6 +29,16 @@ import {
   stepPacman,
 } from './entities.ts';
 import { drawFrame, HUD_H } from './renderer.ts';
+import {
+  ActiveBonus,
+  BONUS_LIFE_MAX,
+  BONUS_LIFE_MIN,
+  BONUS_TILE,
+  ONE_UP_SCORE,
+  bonusForLevel,
+  bonusSpawnPx,
+  bonusSpawnThresholds,
+} from './bonus.ts';
 
 const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
 const MAX_LEVEL = 8;
@@ -69,6 +79,14 @@ export class Game {
   private level = 1;
 
   private totalPellets = 1;
+  private dotsEaten = 0;
+  /**
+   * A live collectible at BONUS_TILE (classic spawns twice per level at
+   * 29%/70% of the dots). Null = nothing on the board.
+   */
+  private bonus: ActiveBonus | null = null;
+  private bonusSpawns = 0;
+  private oneUpAwarded = false;
   private ghostCombo = 0;
   /** Remaining hitstop seconds after eating a frightened ghost (0 = no freeze). */
   private freezeTimer = 0;
@@ -150,6 +168,64 @@ export class Game {
     }
   }
 
+  /**
+   * Single scoring funnel: the 10k 1UP watches it so every point source
+   * (dots, energizers, ghost combos, bonuses) arms the extra life uniformly.
+   */
+  private addScore(n: number): void {
+    this.score += n;
+    if (!this.oneUpAwarded && this.score >= ONE_UP_SCORE) {
+      this.oneUpAwarded = true;
+      this.lives++;
+      this.audio.extraLife();
+      this.popups.push({
+        x: this.pac.x,
+        y: this.pac.y - TILE,
+        value: 0,
+        label: '1UP',
+        life: SCORE_POPUP_LIFE,
+      });
+    }
+  }
+
+  /** Classic twice-per-level spawns: 29% and 70% of the dots. Replaces a
+   *  still-live bonus, exactly like the arcade swapping cherry for orange. */
+  private maybeSpawnBonus(): void {
+    if (this.bonusSpawns >= 2) return;
+    const thresholds = bonusSpawnThresholds(this.totalPellets);
+    if (this.dotsEaten < thresholds[this.bonusSpawns]) return;
+    const def = bonusForLevel(this.level);
+    const { x, y } = bonusSpawnPx();
+    this.bonus = {
+      name: def.name,
+      value: def.value,
+      x,
+      y,
+      timer: BONUS_LIFE_MIN + Math.random() * (BONUS_LIFE_MAX - BONUS_LIFE_MIN),
+    };
+    this.bonusSpawns++;
+  }
+
+  private updateBonus(dt: number): void {
+    if (!this.bonus) return;
+    this.bonus.timer -= dt;
+    if (this.bonus.timer <= 0) {
+      this.bonus = null;
+      return;
+    }
+    if (
+      pixelToCol(this.pac.x) === BONUS_TILE.col &&
+      pixelToRow(this.pac.y) === BONUS_TILE.row
+    ) {
+      const { x, y, value } = this.bonus;
+      this.bonus = null;
+      this.addScore(value);
+      this.bumpHighScore();
+      this.popups.push({ x, y, value, life: SCORE_POPUP_LIFE });
+      this.audio.bonusPickup();
+    }
+  }
+
   private setState(s: GameState): void {
     this.state = s;
     this.ui.onStateChange(s);
@@ -160,6 +236,9 @@ export class Game {
     this.score = 0;
     this.lives = 3;
     this.level = 1;
+    this.dotsEaten = 0;
+    this.bonusSpawns = 0;
+    this.oneUpAwarded = false; // one extra life per RUN, re-armed here only
     this.particles = [];
     this.popups = [];
     this.maze.reset();
@@ -184,6 +263,7 @@ export class Game {
     this.ghostCombo = 0;
     this.freezeTimer = 0;
     this.frozenGhost = null;
+    this.bonus = null; // classic clears the board bonus on death AND level restart
     this.readyTimer = READY_DURATION;
     this.setState('ready');
   }
@@ -315,6 +395,8 @@ export class Game {
           } else {
             this.maze.reset();
             this.totalPellets = this.maze.remaining;
+            this.dotsEaten = 0;
+            this.bonusSpawns = 0;
             this.resetPositions();
           }
         }
@@ -375,6 +457,10 @@ export class Game {
     // maze, dropping the player into an empty, permanently unclearable board.
     if (this.state !== 'playing') return;
 
+    // Bonus lifetime + pickup. Lives here (not in stepFreeze's path), so the
+    // despawn countdown freezes for free during hitstop and PAUSED.
+    this.updateBonus(dt);
+
     const blinky = this.ghosts[0];
     for (const g of this.ghosts) {
       this.updateGhost(g, dt, blinky);
@@ -400,10 +486,10 @@ export class Game {
     this.spawnJuice(cx, cy, eaten === 'super' ? 14 : 7);
 
     if (eaten === 'normal') {
-      this.score += 10;
+      this.addScore(10);
       this.audio.eatBlueberry();
     } else {
-      this.score += 50;
+      this.addScore(50);
       this.audio.eatSuper();
       this.ai.startFrightened();
       this.ghostCombo = 0;
@@ -415,6 +501,8 @@ export class Game {
       }
     }
     this.bumpHighScore();
+    this.dotsEaten++;
+    this.maybeSpawnBonus();
 
     if (this.maze.remaining <= 0) {
       this.audio.stopSiren();
@@ -489,7 +577,7 @@ export class Game {
       if (g.mode === 'frightened') {
         const value = 200 * Math.pow(2, this.ghostCombo);
         this.ghostCombo = Math.min(3, this.ghostCombo + 1);
-        this.score += value;
+        this.addScore(value);
         this.bumpHighScore();
         this.popups.push({ x: g.x, y: g.y, value, life: SCORE_POPUP_LIFE });
         this.spawnJuice(g.x, g.y, 12);
@@ -600,6 +688,8 @@ export class Game {
     particles: Particle[];
     maze: Maze;
     ai: GhostAI;
+    bonus: ActiveBonus | null;
+    dotsEaten: number;
   } {
     return {
       state: this.state,
@@ -617,6 +707,8 @@ export class Game {
       particles: this.particles,
       maze: this.maze,
       ai: this.ai,
+      bonus: this.bonus,
+      dotsEaten: this.dotsEaten,
     };
   }
 

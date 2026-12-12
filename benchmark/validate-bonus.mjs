@@ -12,6 +12,12 @@
  *      below the ghost house that Pac-Man can actually reach from spawn
  *   4. elogo sprite sizing: 8% height boost, 418:574 aspect, never squashed
  *   5. timing/life constants (9.33..10.0s window, 10000-pt 1UP)
+ * and, driving the real Game headless (siren-gate harness):
+ *   6. spawns fire exactly at 29%/70% of the live pellet total
+ *   7. collection: score + popup + chime, once
+ *   8. despawn after the timer — frozen across hitstop, running after
+ *   9. losing a life clears the bonus
+ *  10. 10k 1UP: exactly one extra life per run, re-armed by a new game
  *
  * Exit code 0 = PASS. Same headless esbuild pattern as validate-maze.mjs.
  */
@@ -41,6 +47,31 @@ function loadModules() {
       `export * as T from ${JSON.stringify(src('types.ts'))};`,
     ].join('\n'),
   );
+  return import(bundle(dir, entry));
+}
+
+async function loadGame() {
+  for (const f of ['game.ts', 'audio.ts', 'renderer.ts']) {
+    if (!fs.existsSync(src(f))) {
+      console.error(`FAIL  missing src/${f}`);
+      process.exit(1);
+    }
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-bonus-game-'));
+  const entry = path.join(dir, 'entry.ts');
+  fs.writeFileSync(
+    entry,
+    [
+      `export { Game } from ${JSON.stringify(src('game.ts'))};`,
+      `export { AudioEngine } from ${JSON.stringify(src('audio.ts'))};`,
+    ].join('\n'),
+  );
+  const mod = await import(bundle(dir, entry));
+  fs.rmSync(dir, { recursive: true, force: true });
+  return mod;
+}
+
+function bundle(dir, entry) {
   const out = path.join(dir, 'bundle.mjs');
   const local = path.join(root, 'node_modules', '.bin', 'esbuild');
   const cmd = fs.existsSync(local) ? local : 'npx';
@@ -48,7 +79,72 @@ function loadModules() {
   execFileSync(cmd, [...args, entry, '--bundle', `--outfile=${out}`, '--format=esm', '--platform=node', '--log-level=warning'], {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
-  return import(pathToFileURL(out).href);
+  return pathToFileURL(out).href;
+}
+
+/* ------------------- Game harness (mirrors validate-siren) ---------------- */
+
+const audioCtxCtor = class {
+  constructor() {
+    this.state = 'running';
+    this.currentTime = 0;
+    this.destination = { disconnect() {} };
+  }
+  resume() {
+    return Promise.resolve();
+  }
+  createGain() {
+    return {
+      gain: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      connect() {},
+      disconnect() {},
+    };
+  }
+  createOscillator() {
+    return {
+      type: 'sine',
+      frequency: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      connect() {},
+      start() {},
+      stop() {},
+      disconnect() {},
+    };
+  }
+};
+
+function makeEnv() {
+  const gradient = { addColorStop() {} };
+  const ctx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return () => ({ width: 42 });
+        if (prop === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => gradient;
+        if (typeof prop !== 'string') return undefined;
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    },
+  );
+  globalThis.document = globalThis.document ?? {
+    createElement: () => ({ width: 0, height: 0, dataset: {}, getContext: () => ctx }),
+  };
+  const canvas = { getContext: () => ctx, width: 504, height: 600, dataset: {} };
+  globalThis.window = {
+    addEventListener() {},
+    removeEventListener() {},
+    AudioContext: audioCtxCtor,
+  };
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => void store.set(k, String(v)),
+    removeItem: (k) => void store.delete(k),
+  };
+  return { canvas, storage: store };
 }
 
 const results = [];
@@ -153,6 +249,163 @@ check('timing and 1UP constants', () => {
   }
   if (B.ONE_UP_SCORE !== 10000) throw new Error(`ONE_UP_SCORE=${B.ONE_UP_SCORE}, expected 10000`);
   return `life ${B.BONUS_LIFE_MIN}..${B.BONUS_LIFE_MAX}s, 1UP at ${B.ONE_UP_SCORE}`;
+});
+
+/* --------------------------- gameplay (Game) ----------------------------- */
+
+const STEP = 1 / 60;
+const env = makeEnv();
+const { Game, AudioEngine } = await loadGame();
+
+function newRun() {
+  const audio = new AudioEngine();
+  const calls = { bonusPickup: 0, extraLife: 0 };
+  audio.bonusPickup = () => calls.bonusPickup++;
+  audio.extraLife = () => calls.extraLife++;
+  const game = new Game(env.canvas, audio, { onStateChange() {}, onMuteChange() {} });
+  game.startGame();
+  for (let i = 0; i < 130; i++) game.frame(STEP); // burn READY
+  // Park every ghost in the house so teleport-based checks never collide.
+  for (const g of game.debugSnapshot().ghosts) {
+    g.mode = 'house';
+    g.houseTimer = 1e9;
+  }
+  return { game, calls, frame: (n) => { for (let i = 0; i < n; i++) game.frame(STEP); }, snap: () => game.debugSnapshot() };
+}
+
+/**
+ * Feeds n REAL pellets through the game's own eat path (handlePellets is
+ * private at compile time, live at runtime). Pac-Man is teleported tile by
+ * tile; only tiles that actually eat count.
+ */
+function feedDots(game, n) {
+  const pac = game.debugSnapshot().pac;
+  let fed = 0;
+  for (let r = 0; r < ROWS && fed < n; r++) {
+    for (let c = 0; c < COLS && fed < n; c++) {
+      const t = grid(c, r);
+      if (t !== '.' && t !== 'o') continue;
+      pac.x = c * TILE + TILE / 2;
+      pac.y = r * TILE + TILE / 2;
+      const before = game.debugSnapshot().dotsEaten;
+      game.handlePellets();
+      if (game.debugSnapshot().dotsEaten > before) fed++;
+      if (game.debugSnapshot().state !== 'playing') return fed; // level cleared mid-feed
+    }
+  }
+  return fed;
+}
+
+/** Feed until dotsEaten hits n exactly (spawn tile dot pops on GO, so
+ *  counting starts at 1 — thresholds are absolute dotsEaten values). */
+function feedTo(game, n) {
+  while (game.debugSnapshot().dotsEaten < n) {
+    const before = game.debugSnapshot().dotsEaten;
+    if (feedDots(game, n - before) === 0) throw new Error(`ran out of dots at ${before}`);
+  }
+}
+
+check('spawns fire exactly at 29% and 70% of the live total', () => {
+  const { game, snap } = newRun();
+  feedTo(game, 69);
+  if (snap().bonus !== null) throw new Error('bonus spawned before threshold (69 dots)');
+  feedTo(game, 70);
+  const b1 = snap().bonus;
+  if (!b1) throw new Error('no bonus at the 70-dot threshold');
+  if (b1.name !== 'cherry' || b1.value !== 100) throw new Error(`level 1 bonus is ${b1.name}/${b1.value}`);
+  game.bonus = null; // despawn, then cross the second threshold
+  feedTo(game, 169);
+  if (snap().bonus !== null) throw new Error('bonus spawned before the 170-dot threshold');
+  feedTo(game, 170);
+  if (!snap().bonus) throw new Error('no second spawn at the 170-dot threshold');
+  game.bonus = null;
+  feedTo(game, 173);
+  if (snap().bonus !== null) throw new Error('a third spawn fired — classic allows two per level');
+  return '70 → cherry/100, 170 → replacement, never a third';
+});
+
+check('collecting pays score + popup + chime exactly once', () => {
+  const { game, calls, frame, snap } = newRun();
+  feedDots(game, 70);
+  const b = snap().bonus;
+  const scoreBefore = snap().score;
+  const pac = snap().pac;
+  pac.x = b.x;
+  pac.y = b.y;
+  frame(1);
+  const after = snap();
+  if (after.score - scoreBefore !== b.value) {
+    throw new Error(`score delta ${after.score - scoreBefore}, expected ${b.value}`);
+  }
+  if (!after.popups.some((p) => p.value === b.value && p.x === b.x && p.y === b.y)) {
+    throw new Error('no score popup at the bonus tile');
+  }
+  if (calls.bonusPickup !== 1) throw new Error(`bonusPickup chime fired ${calls.bonusPickup}x`);
+  if (after.bonus !== null) throw new Error('bonus survived collection');
+  frame(2);
+  if (calls.bonusPickup !== 1) throw new Error('collected twice');
+  return `+${b.value}, popup + chime, one-shot`;
+});
+
+check('despawn countdown — frozen by hitstop, running after', () => {
+  const { game, frame, snap } = newRun();
+  feedDots(game, 70);
+  const b = snap().bonus;
+  b.timer = 0.5;
+  frame(20); // 1/3 s
+  if (snap().bonus === null || Math.abs(snap().bonus.timer - (0.5 - 20 / 60)) > 1e-6) {
+    throw new Error('timer did not tick with play');
+  }
+  frame(40); // past 0.5 s total
+  if (snap().bonus !== null) throw new Error('bonus outlived its timer');
+
+  // Fresh run: hitstop must pause the countdown.
+  const run2 = newRun();
+  feedDots(run2.game, 70);
+  const b2 = run2.snap().bonus;
+  b2.timer = 5;
+  run2.game.beginFreeze(run2.snap().ghosts[0]);
+  run2.frame(60);
+  if (run2.snap().bonus.timer !== 5) throw new Error('hitstop drained the bonus timer');
+  run2.frame(150); // 1.2 s freeze + slack
+  if (run2.snap().bonus === null) throw new Error('bonus despawned during the freeze tail');
+  if (run2.snap().bonus.timer >= 4.5) throw new Error('timer still frozen after hitstop ended');
+  return 'ticks with play, pauses across hitstop, despawns on time';
+});
+
+check('losing a life clears the bonus', () => {
+  const { game, frame, snap } = newRun();
+  feedDots(game, 70);
+  if (!snap().bonus) throw new Error('setup: no bonus');
+  const pac = snap().pac;
+  const ghost = snap().ghosts[1];
+  ghost.mode = 'chase'; // newRun() parked them all; promote one for the kill
+  pac.x = ghost.x;
+  pac.y = ghost.y;
+  frame(1);
+  if (snap().state !== 'dying') throw new Error(`expected dying, got ${snap().state}`);
+  frame(200); // DEATH_DURATION + respawn into READY/playing
+  const after = snap();
+  if (after.lives !== 2) throw new Error(`lives=${after.lives}`);
+  if (after.bonus !== null) throw new Error('bonus survived the death');
+  return 'death clears the board bonus';
+});
+
+check('10k 1UP: one extra life per run, re-armed by a new game', () => {
+  const { game, calls, snap } = newRun();
+  game.score = 9990;
+  feedDots(game, 1); // crosses 10000
+  if (snap().lives !== 4) throw new Error(`lives=${snap().lives}, expected 4`);
+  if (calls.extraLife !== 1) throw new Error(`extraLife chime ${calls.extraLife}x`);
+  if (!snap().popups.some((p) => p.label === '1UP')) throw new Error('no 1UP popup');
+  feedDots(game, 5); // 10050 — must NOT award again
+  if (snap().lives !== 4 || calls.extraLife !== 1) throw new Error('1UP awarded twice in one run');
+  game.startGame();
+  if (snap().lives !== 3) throw new Error('new game did not reset lives');
+  game.score = 9990;
+  feedDots(game, 1);
+  if (snap().lives !== 4) throw new Error('new game did not re-arm the 1UP');
+  return 'fires once at 10000, per run only';
 });
 
 /* -------------------------------- report --------------------------------- */

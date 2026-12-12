@@ -159,6 +159,8 @@ export interface ScorePopup {
   y: number;
   value: number;
   life: number;
+  /** Overrides the numeric text (e.g. '1UP'); renderer falls back to value. */
+  label?: string;
 }
 
 export interface HudData {

@@ -85,3 +85,12 @@ export function elogoDrawSize(iconHeight: number): { w: number; h: number } {
   const h = iconHeight * ELOGO_HEIGHT_BOOST;
   return { w: h * ELOGO_ASPECT, h };
 }
+
+/** A live maze bonus: fixed tile-centre position + despawn countdown. */
+export interface ActiveBonus {
+  name: BonusName;
+  value: number;
+  x: number;
+  y: number;
+  timer: number;
+}

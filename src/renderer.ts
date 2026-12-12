@@ -485,7 +485,7 @@ function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
   for (const s of popups) {
     ctx.globalAlpha = Math.min(1, s.life);
     ctx.fillStyle = '#9be8ff';
-    ctx.fillText(String(s.value), s.x, s.y - (1 - s.life) * 14);
+    ctx.fillText(s.label ?? String(s.value), s.x, s.y - (1 - s.life) * 14);
   }
   ctx.restore();
 }

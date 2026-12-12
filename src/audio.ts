@@ -132,6 +132,18 @@ export class AudioEngine {
     notes.forEach((f, i) => this.blip('square', f, f, 0.16, 0.18, i * 0.13));
   }
 
+  /** Bright double-rise when a maze bonus item is collected. */
+  bonusPickup(): void {
+    this.blip('square', 523, 1046, 0.12, 0.2, 0);
+    this.blip('square', 784, 1568, 0.16, 0.18, 0.1);
+  }
+
+  /** Two confident taps for the 10k extra life. */
+  extraLife(): void {
+    this.blip('triangle', 880, 880, 0.09, 0.25, 0);
+    this.blip('triangle', 1318, 1318, 0.14, 0.25, 0.1);
+  }
+
   /** Start the looping background siren. intensity 0..1 raises pitch. */
   startSiren(intensity: number = 0.4): void {
     if (!this.ctx || !this.master) return;
