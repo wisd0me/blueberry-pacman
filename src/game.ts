@@ -17,7 +17,7 @@ import {
 } from './types.ts';
 import { Maze, GHOST_HOUSE, TUNNEL_ROW } from './maze.ts';
 import { AudioEngine } from './audio.ts';
-import { GhostAI } from './ghostAI.ts';
+import { GhostAI, elroy1Dots, elroySpeedBonus, GHOST_SPEED_BASE, GHOST_SPEED_MAX, ELROY_SPEED_MAX } from './ghostAI.ts';
 import {
   canGo,
   createGhost,
@@ -458,6 +458,8 @@ export class Game {
     if (modeSwitched) {
       for (const g of this.ghosts) {
         if (g.mode === 'scatter' || g.mode === 'chase') {
+          // Cruise Elroy is on a mission — scheduled reversals don't touch him.
+          if (g.name === 'blinky' && this.maze.remaining <= elroy1Dots(this.level)) continue;
           g.reversePending = true;
           g.mode = this.ai.globalMode;
         }
@@ -579,11 +581,19 @@ export class Game {
     const inTunnel =
       (g.mode === 'scatter' || g.mode === 'chase' || g.mode === 'frightened') &&
       pixelToRow(g.y) === TUNNEL_ROW;
+    // Cruise Elroy: Blinky's roaming speed lifts as the board empties.
+    const roam =
+      g.name === 'blinky' && (g.mode === 'scatter' || g.mode === 'chase')
+        ? Math.min(
+            ELROY_SPEED_MAX,
+            GHOST_SPEED_BASE + this.level * 3 + elroySpeedBonus(this.level, this.maze.remaining),
+          )
+        : Math.min(GHOST_SPEED_MAX, GHOST_SPEED_BASE + this.level * 3);
     g.speed =
       SPEED_SCALE *
       (g.mode === 'eaten' ? 240 :
       g.mode === 'frightened' ? 62 :
-      Math.min(104, 84 + this.level * 3)) *
+      roam) *
       (inTunnel ? TUNNEL_SPEED_FACTOR : 1);
 
     stepGhost(g, this.maze, dt, g.mode === 'eaten', (col, row) =>

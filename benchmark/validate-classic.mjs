@@ -253,7 +253,7 @@ check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
   };
 
   // Roaming: chase speed * factor, and the stepping actually honours it.
-  const roam = Math.min(104, 84 + level * 3) * T.SPEED_SCALE * TUNNEL_SPEED_FACTOR;
+  const roam = Math.min(G.GHOST_SPEED_MAX, G.GHOST_SPEED_BASE + level * 3) * T.SPEED_SCALE * TUNNEL_SPEED_FACTOR;
   const dChase = stage('chase', 20);
   assertNear(b.speed, roam, 1e-6, 'chase speed in the tunnel');
   assertNear(dChase, roam * 20 * STEP, 0.5, 'chase displacement over 20 frames');
@@ -270,6 +270,60 @@ check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
   assertNear(dEaten, 240 * T.SPEED_SCALE * 20 * STEP, 0.5, 'eye displacement over 20 frames');
   assert(dEaten > dChase * 1.5, `eyes (${dEaten.toFixed(1)}px) should visibly outrun the crawl (${dChase.toFixed(1)}px)`);
   return `chase ${dChase.toFixed(1)}px vs eyes ${dEaten.toFixed(1)}px per 20 frames (factor ${TUNNEL_SPEED_FACTOR})`;
+});
+
+// Rung: Cruise Elroy — arcade dot thresholds, pure and table-testable.
+check('elroy: arcade dot thresholds and speed stages', () => {
+  const e1 = JSON.stringify([1, 2, 5, 9].map(G.elroy1Dots));
+  const e2 = JSON.stringify([1, 2, 5, 9].map(G.elroy2Dots));
+  assert(e1 === '[20,30,40,50]', `elroy1Dots(1,2,5,9)=${e1}, expected [20,30,40,50]`);
+  assert(e2 === '[5,10,15,20]', `elroy2Dots(1,2,5,9)=${e2}, expected [5,10,15,20]`);
+  assert(G.elroySpeedBonus(1, G.elroy1Dots(1) + 1) === 0, 'no bonus expected above the Elroy 1 threshold');
+  assert(G.elroySpeedBonus(1, G.elroy1Dots(1)) === G.ELROY1_SPEED_BONUS, 'Elroy 1 bonus missing at threshold');
+  assert(G.elroySpeedBonus(1, G.elroy2Dots(1)) === G.ELROY2_SPEED_BONUS, 'Elroy 2 bonus missing at threshold');
+  assert(G.ELROY_SPEED_MAX > 112, 'Elroy 2 ceiling must exceed Pac-Man\u2019s max speed for the squeeze');
+  return `tables ok (+${G.ELROY1_SPEED_BONUS}/+${G.ELROY2_SPEED_BONUS}, cap ${G.ELROY_SPEED_MAX})`;
+});
+
+// ...and wired: only Blinky speeds up, only while roaming, and Elroy ignores
+// the scheduled scatter/chase reversal.
+check('elroy: only blinky lifts, and Elroy skips scheduled reversals', () => {
+  toPlaying();
+  parkAll();
+  const b = ghost('blinky');
+  const p = ghost('pinky');
+  const spot = findCorridor();
+  for (const g of [b, p]) {
+    g.mode = 'chase';
+    g.x = center(spot.col) + 7; // off-centre: reversePending survives the frame
+    g.y = center(spot.row);
+    g.dir = 'left';
+    g.reversePending = false;
+  }
+  const m = snap().maze;
+  const roamBase = Math.min(G.GHOST_SPEED_MAX, G.GHOST_SPEED_BASE + snap().level * 3) * T.SPEED_SCALE;
+
+  game.frame(STEP); // dots left (244): both at the plain roaming speed
+  assertNear(b.speed, roamBase, 1e-6, 'blinky speed with dots left');
+  assertNear(p.speed, roamBase, 1e-6, 'pinky speed with dots left');
+
+  m.remaining = G.elroy1Dots(snap().level);
+  game.frame(STEP);
+  assertNear(b.speed, (roamBase / T.SPEED_SCALE + G.ELROY1_SPEED_BONUS) * T.SPEED_SCALE, 1e-6, 'blinky Elroy 1 speed');
+  assertNear(p.speed, roamBase, 1e-6, 'pinky must not get Elroy');
+
+  m.remaining = G.elroy2Dots(snap().level);
+  game.frame(STEP);
+  assertNear(b.speed, (roamBase / T.SPEED_SCALE + G.ELROY2_SPEED_BONUS) * T.SPEED_SCALE, 1e-6, 'blinky Elroy 2 speed');
+
+  // Scheduled mode switch: pinky must queue the bounce, Elroy must not.
+  snap().ai.modeTimer = STEP;
+  const modeBefore = snap().ai.globalMode;
+  game.frame(STEP);
+  assert(snap().ai.globalMode !== modeBefore, 'mode switch never fired');
+  assert(p.reversePending === true, 'pinky missed the scheduled reversal');
+  assert(b.reversePending === false, 'Cruise Elroy bounced on a schedule switch');
+  return `blinky ${roamBase.toFixed(1)}→${b.speed.toFixed(1)}px/s, reversal immunity ok`;
 });
 
 /* -------------------------------- report --------------------------------- */

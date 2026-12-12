@@ -20,6 +20,39 @@ const SCARED_DURATION_LATE = 5; // levels 5+
 /** Directions in Pac-Man's tie-break priority order. */
 const DIR_ORDER: Direction[] = ['up', 'left', 'down', 'right'];
 
+/* ---------------------------------------------------------------------------
+ * Cruise Elroy — Blinky accelerates as the board empties (arcade thresholds:
+ * the Elroy-1 dot count grows with level, Elroy-2 is the "no outrunning Red"
+ * endgame stretch). Pure functions so the gate can table-test them without a
+ * Game. While Elroy is active, Blinky also ignores scheduled mode reversals.
+ * ------------------------------------------------------------------------- */
+
+/** Dots remaining that trigger Elroy 1, by level (arcade table). */
+export function elroy1Dots(level: number): number {
+  return level === 1 ? 20 : level <= 4 ? 30 : level <= 8 ? 40 : 50;
+}
+
+/** Dots remaining that trigger Elroy 2, by level (arcade table). */
+export function elroy2Dots(level: number): number {
+  return level <= 1 ? 5 : level <= 4 ? 10 : level <= 8 ? 15 : 20;
+}
+
+export const ELROY1_SPEED_BONUS = 8;
+export const ELROY2_SPEED_BONUS = 14;
+/** Roaming ghost speed base (px/s at level 1, before +3/level). */
+export const GHOST_SPEED_BASE = 84;
+/** Roaming ghost speed ceiling without Elroy. */
+export const GHOST_SPEED_MAX = 104;
+/** Elroy 2 ceiling — above Pac-Man's max, so the endgame squeeze is real. */
+export const ELROY_SPEED_MAX = 118;
+
+/** Cruise Elroy speed bonus for Blinky given dots remaining (0 / +8 / +14). */
+export function elroySpeedBonus(level: number, dotsLeft: number): number {
+  if (dotsLeft <= elroy2Dots(level)) return ELROY2_SPEED_BONUS;
+  if (dotsLeft <= elroy1Dots(level)) return ELROY1_SPEED_BONUS;
+  return 0;
+}
+
 export class GhostAI {
   globalMode: GlobalMode = 'scatter';
   private scheduleIndex = 0;
