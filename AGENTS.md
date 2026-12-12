@@ -1,11 +1,24 @@
-Create a complete, playable Pac-Man clone named "Blueberry Pac-Man" in the current directory using TypeScript, Vite, HTML5 Canvas 2D, and procedural Web Audio API (no external image or audio files).
+# Blueberry Pac-Man — Project Rules
 
-Project structure (`src/`):
-- `types.ts`, `maze.ts` (valid 28x31 grid with walls, blueberries, super-blueberries, wrap-around tunnel, and ghost house)
-- `audio.ts` (procedural Web Audio API synthesizer: eat blueberry, super-blueberry, siren, eat ghost, game over, Mute toggle, AudioContext unlock on first interaction)
-- `entities.ts` (smooth delta-time movement, input turn buffering before intersections) and `ghostAI.ts` (Blinky direct chase, Pinky 4 tiles ahead, Inky vector flank with Blinky, Clyde scatter within 8 tiles, timed Scatter/Chase waves, Frightened mode with blinking, eaten eyes returning to house)
-- `renderer.ts` (glossy blueberries with highlight and tiny green leaf, pulsing super-blueberries, purple blueberry juice splash particles on eat, animated Pac-Man and ghosts), `game.ts`, and `main.ts`
+## Stack & Layout
+- Vite + TypeScript + HTML5 Canvas + WebAudio (zero external runtime dependencies, offline-first for Capacitor Android with `base: './'`).
+- `src/entities.ts` — grid movement (`nextCenter`, `moveAlongGrid`), `stepPacman`, `stepGhost`.
+- `src/game.ts` — game loop, level progression, dot/energizer/fruit triggers, hitstop timers, HUD state.
+- `public/pix/`, `public/fonts/` — static assets; always reference via `${import.meta.env.BASE_URL}pix/...` (never hardcoded `/` root paths).
 
-Requirements:
-- Strict English-only UI: title "BLUEBERRY PAC-MAN", HUD (`SCORE`, `HIGH SCORE` persisted in localStorage, `LIVES`, `LEVEL`), states (`READY!`, `PAUSED`, `GAME OVER`, `YOU WIN`), buttons (`MUTE` / `UNMUTE`, `PLAY AGAIN`), and keyboard control hints.
-- Follow the global `AGENTS.md` turn-by-turn workflow, then run `npm install && npx tsc --noEmit && npm run build` via `bash` and fix any errors until the build succeeds cleanly.
+## Gameplay & Physics Invariants (Do Not Break)
+- **Grid stepping:** `nextCenter` aims at current tile center before crossing it and next tile center once past; never snap backwards on normal forward movement (prevents zero-displacement jitter).
+- **Asymmetric cornering:** Pac-Man uses diagonal pre-center cornering (`~0.375 * TILE`), post-center late-turn snap (`~0.32 * TILE`, triggered only on valid perpendicular `nextDir` change), and persistent `nextDir` buffer. Ghosts (`stepGhost`) must stay strictly orthogonal with no corner cutting.
+- **Eat micro-pauses:** Dot (`1/60s`) and energizer (`3/60s`) pauses throttle only Pac-Man's `moveDt`; ghost movement and timers run unthrottled on full `dt`.
+- **Rendering:** sprites are pre-rastered to offscreen canvases once (berries, energizers, wall cache) and blitted per frame — never build gradients per frame. UI text uses the `UI_FONT` chain (BlueberryUI + cross-platform sans-mono fallbacks); `@font-face src` must stay url()-only, platform fallbacks belong in the font-family chain.
+
+## Constant Gotchas
+- Never hardcode tile/canvas pixel sizes in notes, gates or comments — read them from the code that defines them: `TILE` (types.ts — it is NOT the 24 some stale note once claimed), `HUD_H` + `BAND_H` (renderer.ts), and the derived logical canvas height `LOGICAL_H` (scale.ts). Gates should compute expectations from these exports.
+- Spawn tile is (col 12, row 26): left/down open, up/right are walls.
+- Gates bundle `src/` with esbuild headless: NO module-scope `new Image()`, and `import.meta.env` must be optional-chained (`import.meta.env?.BASE_URL`). Gates call `startGame()` explicitly — the constructor waits for a gesture.
+- `localStorage` keys: `blueberry-pacman-high-score`, `blueberry-pacman-muted`.
+
+## Verification
+- After edits, run with timeout:
+  `timeout 30s npx tsc --noEmit && timeout 30s npm run build`
+- Full green bar: `npm run check` — tsc + headless gates (`benchmark/validate-*.mjs`) + vite build. New behaviour ships with a check in the matching gate (exit code = verdict, Proxy-stubbed canvas).
