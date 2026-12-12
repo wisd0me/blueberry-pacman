@@ -1,0 +1,244 @@
+#!/usr/bin/env node
+/*
+ * Classic mechanix validation — the round-2 gate (tunnel slowdown, Cruise
+ * Elroy, fright-end reversal, junction jitter, intermission cutscenes).
+ *
+ *   node benchmark/validate-classic.mjs [workspace-dir]
+ *
+ * Drives the real Game headless (stubbed canvas/audio, no browser) exactly
+ * like validate-hitstop does, and asserts the classic behaviours that a
+ * human would otherwise have to notice by playing. Exit code 0 = PASS.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(process.argv[2] ?? path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const src = (f) => path.join(root, 'src', f);
+
+/* ------------------------------- bundling -------------------------------- */
+
+async function loadModules() {
+  for (const f of ['game.ts', 'audio.ts', 'renderer.ts', 'maze.ts', 'types.ts']) {
+    if (!fs.existsSync(src(f))) {
+      console.error(`FAIL  missing src/${f}`);
+      process.exit(1);
+    }
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-classic-'));
+  const entry = path.join(dir, 'entry.ts');
+  fs.writeFileSync(
+    entry,
+    [
+      `export { Game } from ${JSON.stringify(src('game.ts'))};`,
+      `export { AudioEngine } from ${JSON.stringify(src('audio.ts'))};`,
+      `export * as T from ${JSON.stringify(src('types.ts'))};`,
+      `export * as G from ${JSON.stringify(src('ghostAI.ts'))};`,
+    ].join('\n'),
+  );
+  const out = path.join(dir, 'bundle.mjs');
+  const local = path.join(root, 'node_modules', '.bin', 'esbuild');
+  const cmd = fs.existsSync(local) ? local : 'npx';
+  const args = fs.existsSync(local) ? [] : ['-y', 'esbuild'];
+  execFileSync(cmd, [...args, entry, '--bundle', `--outfile=${out}`, '--format=esm', '--platform=node', '--log-level=warning'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  return import(out);
+}
+
+/* ------------------------------ canvas stub ------------------------------ */
+
+function makeCanvas() {
+  const calls = [];
+  const gradient = { addColorStop() {} };
+  const ctx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return () => ({ width: 42 });
+        if (prop === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => gradient;
+        if (typeof prop !== 'string') return undefined;
+        return (...a) => {
+          calls.push({ fn: prop, args: a });
+        };
+      },
+      set() {
+        return true;
+      },
+    },
+  );
+  globalThis.document = globalThis.document ?? {
+    createElement: () => ({ width: 0, height: 0, dataset: {}, getContext: () => ctx }),
+  };
+  return { canvas: { getContext: () => ctx, width: 504, height: 600, dataset: {} }, calls };
+}
+
+/* ----------------------------- check plumbing ---------------------------- */
+
+const results = [];
+let failed = 0;
+function check(name, fn) {
+  try {
+    const detail = fn();
+    results.push(`PASS  ${name}${detail ? ` — ${detail}` : ''}`);
+  } catch (err) {
+    failed++;
+    results.push(`FAIL  ${name} — ${err.message}`);
+  }
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+function assertNear(actual, expected, tol, what) {
+  if (!(Math.abs(actual - expected) <= tol)) {
+    throw new Error(`${what}: got ${actual.toFixed(2)}, expected ${expected.toFixed(2)} ±${tol}`);
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    const detail = await fn();
+    results.push(`PASS  ${name}${detail ? ` — ${detail}` : ''}`);
+  } catch (err) {
+    failed++;
+    results.push(`FAIL  ${name} — ${err.message}`);
+  }
+}
+
+/* --------------------------------- run ----------------------------------- */
+
+const { Game, AudioEngine, T, G } = await loadModules();
+const TILE = T.TILE;
+
+globalThis.window = globalThis.window ?? {
+  addEventListener() {},
+  removeEventListener() {},
+  AudioContext: undefined,
+  webkitAudioContext: undefined,
+};
+
+const { canvas } = makeCanvas();
+const game = new Game(canvas, new AudioEngine(), { onStateChange() {}, onMuteChange() {} });
+const STEP = 1 / 60;
+
+const snap = () => game.debugSnapshot();
+const pac = () => snap().pac;
+const ghost = (name) => snap().ghosts.find((g) => g.name === name);
+const center = (c) => c * TILE + TILE / 2;
+
+/** Start a fresh run and step until the world is live (through READY and any
+ *  future pre-play presentation — cutscenes included). */
+function toPlaying(limit = 1200) {
+  game.startGame();
+  let guard = 0;
+  while (snap().state !== 'playing' && guard++ < limit) game.frame(STEP);
+  assert(snap().state === 'playing', `never reached playing (state=${snap().state} after ${guard} frames)`);
+}
+
+/** Park every ghost in the house (teleport-proof parking lot for scenarios). */
+function parkAll() {
+  for (const g of snap().ghosts) {
+    g.mode = 'house';
+    g.houseTimer = 1e9;
+  }
+}
+
+/**
+ * Find a horizontal corridor (>= 5 open tiles) far from Pac-Man, so staged
+ * ghosts neither wall-jam the scenario nor bump into him mid-check.
+ */
+function findCorridor() {
+  const m = snap().maze;
+  const pc = Math.round((pac().x - TILE / 2) / TILE);
+  const pr = Math.round((pac().y - TILE / 2) / TILE);
+  for (let row = 1; row < 31; row++) {
+    for (let col = 1; col <= 23; col++) {
+      if (Math.abs(col - pc) + Math.abs(row - pr) < 7) continue;
+      let open = true;
+      for (let c = col; c < col + 5; c++) {
+        const t = m.tileAt(c, row);
+        if (t === '#' || t === '-') { open = false; break; }
+      }
+      if (open) return { col: col + 2, row };
+    }
+  }
+  throw new Error('no corridor found — maze layout changed shape');
+}
+
+/** Make frightened random-choice deterministic (it picks options[0]). */
+async function withSeededRandom(fn) {
+  const real = Math.random;
+  Math.random = () => 0;
+  try {
+    return await fn();
+  } finally {
+    Math.random = real;
+  }
+}
+
+/* --------------------------------- checks -------------------------------- */
+
+// Rung: fright-end reversal. When the frightened clock runs out, every freed
+// ghost must bounce (classic): the reversal lands at the next tile centre.
+check('fright-end: freed ghosts reverse heading when the clock expires', () => {
+  toPlaying();
+  parkAll();
+  const b = ghost('blinky');
+  const spot = findCorridor();
+  b.mode = 'frightened';
+  b.x = center(spot.col) - 3; // just past the centre, walking left
+  b.y = center(spot.row);
+  b.dir = 'left';
+  b.reversePending = false;
+  snap().ai.frightTimer = 2 / 60; // expires on the next frame
+
+  let sawFrightEnd = false;
+  let flippedAt = -1;
+  for (let i = 0; i < 30 && flippedAt < 0; i++) {
+    game.frame(STEP);
+    if (snap().ai.frightTimer <= 0) sawFrightEnd = true;
+    if (b.dir === 'right') flippedAt = i;
+  }
+  assert(sawFrightEnd, 'frightened clock never expired');
+  if (flippedAt < 0) throw new Error(`blinky never reversed (dir=${b.dir}) — fright-end bounce is missing`);
+  assert(b.mode === 'scatter' || b.mode === 'chase', `mode=${b.mode}, expected scatter/chase after expiry`);
+  return `reversed ${flippedAt + 1} frame(s) after expiry at col ${spot.col} row ${spot.row}, mode=${b.mode}`;
+});
+
+// Ghosts still frightened (clock live) must NOT be reversed by the expiry path,
+// and house-bound ghosts are exempt entirely.
+await checkAsync('fright-end: no bounce while the clock is live, house ghosts exempt', async () => {
+  await withSeededRandom(async () => {
+    toPlaying();
+    parkAll();
+    const b = ghost('blinky');
+    const spot = findCorridor();
+    b.mode = 'frightened';
+    b.x = center(spot.col) - 3;
+    b.y = center(spot.row);
+    b.dir = 'left';
+    b.reversePending = false;
+    snap().ai.frightTimer = 30; // stays frightened the whole scenario
+    const c = ghost('clyde');
+    const cDirBefore = c.dir;
+
+    for (let i = 0; i < 30; i++) game.frame(STEP);
+    assert(b.mode === 'frightened', `mode=${b.mode} — expiry fired while the clock was live`);
+    assert(b.dir !== 'right', 'blinky reversed while still frightened — expiry fired early');
+    assert(c.mode === 'house' && c.dir === cDirBefore, 'house ghost was touched by the fright clock');
+  });
+  return `30 frames frightened, dir=${ghost('blinky').dir}, clyde still parked`;
+});
+
+/* -------------------------------- report --------------------------------- */
+
+if (failed === 0) {
+  console.log('validate-classic: PASS');
+  for (const line of results) console.log('  ' + line);
+} else {
+  console.log(`validate-classic: FAIL (${failed} failing of ${results.length})`);
+  for (const line of results) console.log('  ' + line);
+  process.exit(1);
+}

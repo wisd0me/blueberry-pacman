@@ -565,9 +565,11 @@ export class Game {
       return;
     }
 
-    // Frightened expiry
+    // Frightened expiry: the classic bounces every freed ghost the moment the
+    // flashing ends — the reversal lands at the ghost's next tile centre.
     if (g.mode === 'frightened' && !this.ai.frightened) {
       g.mode = this.ai.globalMode;
+      g.reversePending = true;
     }
 
     g.speed =
