@@ -2,15 +2,34 @@ import { AudioEngine } from './audio.ts';
 import { Game } from './game.ts';
 import { fitCanvas } from './scale.ts';
 
+/**
+ * The UI typeface ships with the build (no CDN): Vite serves it from
+ * public/fonts/. It is registered from JS instead of a CSS @font-face so the
+ * URL can carry import.meta.env.BASE_URL — under Capacitor's file:// packaging
+ * (base: './') a root-absolute url would miss the bundle entirely. A failed
+ * load is silent: every canvas font string lists the fallback stack.
+ */
+function registerUiFont(): Promise<unknown> {
+  if (typeof FontFace === 'undefined') return Promise.resolve();
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  const face = new FontFace('BlueberryUI', `url("${base}fonts/blueberry-ui.otf")`);
+  return face.load().then(
+    (loaded) => document.fonts.add(loaded),
+    () => undefined,
+  );
+}
+
 function main(): void {
-  // Warm the @font-face declared in index.html so the first drawn frames use
-  // it already; canvas strings list the sans-mono stack behind it.
-  void Promise.allSettled([
-    document.fonts.load('bold 11px BlueberryUI'),
-    document.fonts.load('bold 13px BlueberryUI'),
-    document.fonts.load('13px BlueberryUI'),
-    document.fonts.load('bold 34px BlueberryUI'),
-  ]);
+  // Register + warm the face so the first drawn frames already use it; canvas
+  // strings list the sans-mono stack behind it.
+  void registerUiFont().then(() =>
+    Promise.allSettled([
+      document.fonts.load('bold 11px BlueberryUI'),
+      document.fonts.load('bold 13px BlueberryUI'),
+      document.fonts.load('13px BlueberryUI'),
+      document.fonts.load('bold 34px BlueberryUI'),
+    ]),
+  );
 
   const canvas = document.getElementById('game') as HTMLCanvasElement | null;
   if (!canvas) throw new Error('Canvas #game not found');

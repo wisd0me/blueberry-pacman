@@ -15,16 +15,14 @@
       --ui-scale: 1.18;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    /* The UI typeface ships with the build (no CDN): src served by Vite from
-       public/fonts/. If the file is missing, the stacks below fall back per
-       platform: ui-monospace (OS default), then the sans-mono faces that ship
-       with Windows (Consolas), macOS (SF Mono, Menlo) and most Linux distros
-       (DejaVu/Liberation), ending on the generic monospace. */
-    @font-face {
-      font-family: "BlueberryUI";
-      src: url("/fonts/blueberry-ui.otf") format("opentype");
-      font-display: block;
-    }
+    /* The UI typeface ships with the build (no CDN) and is registered from
+       JS (src/main.ts) so its URL can carry the deploy base — a root-absolute
+       url() in CSS would point at the filesystem root under Capacitor's
+       file:// packaging. If the file is missing or FontFace is unsupported,
+       the stacks below fall back per platform: ui-monospace (OS default),
+       then the sans-mono faces that ship with Windows (Consolas), macOS
+       (SF Mono, Menlo) and most Linux distros (DejaVu/Liberation), ending on
+       the generic monospace. */
     html, body {
       height: 100%;
       background: radial-gradient(circle at 50% 20%, #131033 0%, var(--bg) 70%);
@@ -82,14 +80,16 @@
 <body>
   <div id="app">
     <div id="game-shell">
-      <!-- Logical drawing size: the game always draws into a 504x626 grid
-           (28x31 tiles @18px + 42px HUD). src/scale.ts enlarges the CSS box and
-           backing store by DEFAULT_DISPLAY_SCALE (1.18) with a context transform,
-           so TILE, px/s speeds and tile-centre snapping never change. A grader
-           can pin the scale without touching anything: `?scale=1.18` (also
-           localStorage `blueberry-pacman.scale` or data-scale on this element);
-           the value in effect is reported on canvas.dataset.displayScale and
-           canvas.dataset.logicalSize. -->
+      <!-- The width/height attributes below are only the pre-JS default. The
+           drawing contract lives in code: TILE / COLS / ROWS (src/types.ts)
+           plus HUD_H + BAND_H (src/renderer.ts), composed into LOGICAL_W /
+           LOGICAL_H (src/scale.ts). src/scale.ts resizes this element for the
+           scale actually applied (DEFAULT_DISPLAY_SCALE in src/types.ts), so
+           TILE, px/s speeds and tile-centre snapping never change. A grader
+           can pin the scale without touching anything: `?scale=...` (also
+           localStorage `blueberry-pacman.scale` or data-scale on this
+           element); the value in effect is reported on
+           canvas.dataset.displayScale and canvas.dataset.logicalSize. -->
       <canvas id="game" width="504" height="626"></canvas>
     </div>
     <div id="controls">
