@@ -15,7 +15,7 @@ import {
   pixelToCol,
   pixelToRow,
 } from './types.ts';
-import { Maze, GHOST_HOUSE } from './maze.ts';
+import { Maze, GHOST_HOUSE, TUNNEL_ROW } from './maze.ts';
 import { AudioEngine } from './audio.ts';
 import { GhostAI } from './ghostAI.ts';
 import {
@@ -48,6 +48,8 @@ const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
  * split-screen kill screen. The run is endless until THAT happens.
  */
 export const KILL_SCREEN_LEVEL = 2 ** 8;
+/** Ghosts crawl through the tunnel corridors; Pac-Man and returning eyes don't. */
+export const TUNNEL_SPEED_FACTOR = 0.5;
 const DEATH_DURATION = 1.6;
 const READY_DURATION = 2;
 /** READY left after the starting gesture — a blink, not a countdown. */
@@ -572,11 +574,17 @@ export class Game {
       g.reversePending = true;
     }
 
+    // Tunnel crawl: roaming ghosts are slowed across the tunnel row (the
+    // classic catch-up lane); eyes keep full speed back to the house.
+    const inTunnel =
+      (g.mode === 'scatter' || g.mode === 'chase' || g.mode === 'frightened') &&
+      pixelToRow(g.y) === TUNNEL_ROW;
     g.speed =
       SPEED_SCALE *
       (g.mode === 'eaten' ? 240 :
       g.mode === 'frightened' ? 62 :
-      Math.min(104, 84 + this.level * 3));
+      Math.min(104, 84 + this.level * 3)) *
+      (inTunnel ? TUNNEL_SPEED_FACTOR : 1);
 
     stepGhost(g, this.maze, dt, g.mode === 'eaten', (col, row) =>
       this.ai.decide(g, this.maze, this.pac, blinky, col, row),

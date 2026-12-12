@@ -32,7 +32,8 @@ async function loadModules() {
   fs.writeFileSync(
     entry,
     [
-      `export { Game } from ${JSON.stringify(src('game.ts'))};`,
+      `export { Game, TUNNEL_SPEED_FACTOR } from ${JSON.stringify(src('game.ts'))};`,
+      `export { TUNNEL_ROW } from ${JSON.stringify(src('maze.ts'))};`,
       `export { AudioEngine } from ${JSON.stringify(src('audio.ts'))};`,
       `export * as T from ${JSON.stringify(src('types.ts'))};`,
       `export * as G from ${JSON.stringify(src('ghostAI.ts'))};`,
@@ -109,7 +110,7 @@ async function checkAsync(name, fn) {
 
 /* --------------------------------- run ----------------------------------- */
 
-const { Game, AudioEngine, T, G } = await loadModules();
+const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_ROW } = await loadModules();
 const TILE = T.TILE;
 
 globalThis.window = globalThis.window ?? {
@@ -230,6 +231,45 @@ await checkAsync('fright-end: no bounce while the clock is live, house ghosts ex
     assert(c.mode === 'house' && c.dir === cDirBefore, 'house ghost was touched by the fright clock');
   });
   return `30 frames frightened, dir=${ghost('blinky').dir}, clyde still parked`;
+});
+
+// Rung: tunnel crawl. Roaming ghosts must slow to a crawl on the tunnel row
+// (the classic catch-up lane); returning eyes keep their full house speed.
+check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
+  assert(TUNNEL_SPEED_FACTOR > 0.3 && TUNNEL_SPEED_FACTOR < 0.7, `TUNNEL_SPEED_FACTOR=${TUNNEL_SPEED_FACTOR}, expected ~0.5`);
+  toPlaying();
+  parkAll();
+  const b = ghost('blinky');
+  const level = snap().level;
+
+  const stage = (mode, frames) => {
+    b.mode = mode;
+    b.x = center(1) - 9; // left tunnel stretch — corridors there only go right
+    b.y = center(TUNNEL_ROW);
+    b.dir = 'right';
+    const before = { x: b.x, y: b.y };
+    for (let i = 0; i < frames; i++) game.frame(STEP);
+    return Math.hypot(b.x - before.x, b.y - before.y);
+  };
+
+  // Roaming: chase speed * factor, and the stepping actually honours it.
+  const roam = Math.min(104, 84 + level * 3) * T.SPEED_SCALE * TUNNEL_SPEED_FACTOR;
+  const dChase = stage('chase', 20);
+  assertNear(b.speed, roam, 1e-6, 'chase speed in the tunnel');
+  assertNear(dChase, roam * 20 * STEP, 0.5, 'chase displacement over 20 frames');
+
+  // Frightened ghosts crawl too (62 * factor).
+  snap().ai.frightTimer = 5;
+  b.mode = 'chase';
+  const dFright = stage('frightened', 20);
+  assertNear(b.speed, 62 * T.SPEED_SCALE * TUNNEL_SPEED_FACTOR, 1e-6, 'frightened speed in the tunnel');
+
+  // Eaten eyes hurt home at full speed.
+  const dEaten = stage('eaten', 20);
+  assertNear(b.speed, 240 * T.SPEED_SCALE, 1e-6, 'eye speed in the tunnel');
+  assertNear(dEaten, 240 * T.SPEED_SCALE * 20 * STEP, 0.5, 'eye displacement over 20 frames');
+  assert(dEaten > dChase * 1.5, `eyes (${dEaten.toFixed(1)}px) should visibly outrun the crawl (${dChase.toFixed(1)}px)`);
+  return `chase ${dChase.toFixed(1)}px vs eyes ${dEaten.toFixed(1)}px per 20 frames (factor ${TUNNEL_SPEED_FACTOR})`;
 });
 
 /* -------------------------------- report --------------------------------- */
