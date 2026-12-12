@@ -43,7 +43,12 @@ import {
 } from './bonus.ts';
 
 const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
-const MAX_LEVEL = 8;
+/**
+ * The arcade's level counter is a single byte: clear level 255 and the count
+ * rolls over into fruit/sprite tables that no longer exist — the famous
+ * split-screen kill screen. The run is endless until THAT happens.
+ */
+export const KILL_SCREEN_LEVEL = 2 ** 8;
 const DEATH_DURATION = 1.6;
 const READY_DURATION = 2;
 /** READY left after the starting gesture — a blink, not a countdown. */
@@ -162,7 +167,7 @@ export class Game {
 
   /**
    * Single choke point for beating the record: persist the MOMENT it
-   * happens. Saving only on gameOver/win meant a session record died on
+   * happens. Saving only on game-over meant a session record died on
    * tab-close (or a crash) — the player saw "HIGH SCORE" on screen and
    * found the old number on the next visit.
    */
@@ -261,7 +266,7 @@ export class Game {
   }
 
   requestRestart(): void {
-    if (this.state === 'gameOver' || this.state === 'win') {
+    if (this.state === 'gameOver' || this.state === 'glitch') {
       this.startGame();
     }
   }
@@ -404,8 +409,11 @@ export class Game {
         if (this.levelTimer <= 0) {
           this.levelFlash = false;
           this.level++;
-          if (this.level > MAX_LEVEL) {
-            this.setState('win');
+          if (this.level >= KILL_SCREEN_LEVEL) {
+            // The split screen swallows the board: no maze reset, no ghosts,
+            // no next level — only a keypress / PLAY AGAIN ends the run.
+            this.audio.stopSiren();
+            this.setState('glitch');
           } else {
             this.maze.reset();
             this.totalPellets = this.maze.remaining;

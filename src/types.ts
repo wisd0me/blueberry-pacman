@@ -101,7 +101,7 @@ export type GameState =
   | 'dying'
   | 'levelComplete'
   | 'gameOver'
-  | 'win';
+  | 'glitch';
 
 export interface Entity {
   /** Position in pixels (center of entity). */

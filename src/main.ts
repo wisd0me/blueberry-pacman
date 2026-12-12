@@ -25,7 +25,7 @@ function main(): void {
   const game = new Game(canvas, audio, {
     onStateChange: (state) => {
       if (playAgainBtn) {
-        playAgainBtn.hidden = !(state === 'gameOver' || state === 'win');
+        playAgainBtn.hidden = !(state === 'gameOver' || state === 'glitch');
       }
     },
     onMuteChange: (muted) => {

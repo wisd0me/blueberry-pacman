@@ -77,9 +77,12 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
     drawPacmanDeath(ctx, f.pac, f.deathProgress);
   }
   for (const g of f.ghosts) {
+    // The kill screen's release table overflowed — nothing ever leaves home.
+    if (f.state === 'glitch') break;
     if (g.name === f.frozenGhost) continue;
     drawGhost(ctx, g, f.frightActive, f.frightFlashing);
   }
+  if (f.state === 'glitch') drawGlitchLayer(ctx);
   drawPopups(ctx, f.popups);
   ctx.restore();
   drawHud(ctx, f.hud);
@@ -742,6 +745,89 @@ function drawBonusBand(ctx: CanvasRenderingContext2D, f: FrameData): void {
   ctx.restore();
 }
 
+/**
+ * Level-256 split screen: the right half of the maze gets overwritten with
+ * deterministic garbage — the byte-level table overflow the arcade famous for.
+ * Static corruption, so it rasterizes once per canvas size and blits, in the
+ * same spirit as the maze cache.
+ */
+const GLITCH_FIRST_COL = COLS / 2; // the split keeps the left half sane
+const GLITCH_SEED = 0x102; // same corruption every run, like the real bug
+const GLITCH_SHIFT_A = 13; // xorshift32 — the corruption generator
+const GLITCH_SHIFT_B = 17;
+const GLITCH_SHIFT_C = 5;
+const GLITCH_GLYPHS = '█▓▒░#%&@*+=/><ACDEFHJKLMNPRTUVWXY3479';
+const GLITCH_PALETTE = ['#ff51de', '#fffd00', '#00ffff', '#ffffff', '#ff7518', '#2de557'];
+const GLITCH_CHANCE_BLANK = 0.12;
+const GLITCH_CHANCE_FRUIT = 0.3;
+const GLITCH_CHANCE_EYE = 0.42;
+const GLITCH_CHANCE_BAR = 0.55;
+const GLITCH_ICON_R = 0.45; // fruit radius as a fraction of TILE
+const GLITCH_BAR_H = 2;
+
+let glitchLayer: HTMLCanvasElement | null = null;
+let glitchLayerKey = '';
+
+function drawGlitchLayer(ctx: CanvasRenderingContext2D): void {
+  const halfW = (COLS - GLITCH_FIRST_COL) * TILE;
+  const halfH = ROWS * TILE;
+  const key = `${ctx.canvas.width}x${ctx.canvas.height}`;
+  if (!glitchLayer || glitchLayerKey !== key) {
+    const scale = ctx.canvas.width / W;
+    glitchLayer = document.createElement('canvas');
+    glitchLayer.width = Math.max(1, Math.round(halfW * scale));
+    glitchLayer.height = Math.max(1, Math.round(halfH * scale));
+    const g = glitchLayer.getContext('2d');
+    if (!g) throw new Error('Canvas 2D context unavailable');
+    let seed = GLITCH_SEED;
+    const rand = (): number => {
+      seed ^= seed << GLITCH_SHIFT_A;
+      seed ^= seed >>> GLITCH_SHIFT_B;
+      seed ^= seed << GLITCH_SHIFT_C;
+      return (seed >>> 0) / 0x100000000;
+    };
+    g.scale(scale, scale);
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, halfW, halfH);
+    g.font = `bold 11px ${UI_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = GLITCH_FIRST_COL; c < COLS; c++) {
+        const x = (c - GLITCH_FIRST_COL) * TILE + TILE / 2;
+        const y = r * TILE + TILE / 2;
+        const roll = rand();
+        if (roll < GLITCH_CHANCE_BLANK) continue;
+        if (roll < GLITCH_CHANCE_FRUIT) {
+          const name = BONUS_NAMES[Math.floor(rand() * BONUS_NAMES.length)];
+          drawBonusArt(g, name, x, y, TILE * GLITCH_ICON_R);
+        } else if (roll < GLITCH_CHANCE_EYE) {
+          // ghost eyes still watching from inside the garbage
+          const eyeR = TILE * 0.22;
+          for (const side of [-1, 1]) {
+            g.fillStyle = '#fff';
+            g.beginPath();
+            g.arc(x + side * eyeR, y, eyeR, 0, Math.PI * 2);
+            g.fill();
+            g.fillStyle = '#2121de';
+            g.beginPath();
+            g.arc(x + side * eyeR, y, eyeR * 0.5, 0, Math.PI * 2);
+            g.fill();
+          }
+        } else if (roll < GLITCH_CHANCE_BAR) {
+          g.fillStyle = GLITCH_PALETTE[Math.floor(rand() * GLITCH_PALETTE.length)];
+          g.fillRect(x - TILE / 2, y, TILE, GLITCH_BAR_H);
+        } else {
+          g.fillStyle = GLITCH_PALETTE[Math.floor(rand() * GLITCH_PALETTE.length)];
+          g.fillText(GLITCH_GLYPHS[Math.floor(rand() * GLITCH_GLYPHS.length)], x, y);
+        }
+      }
+    }
+    glitchLayerKey = key;
+  }
+  ctx.drawImage(glitchLayer, GLITCH_FIRST_COL * TILE, 0, halfW, halfH);
+}
+
 function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
   ctx.save();
   ctx.font = `15px ${UI_FONT}`;
@@ -799,7 +885,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState, startHint:
       break;
     case 'paused': text = 'PAUSED'; sub = 'PRESS P TO RESUME'; break;
     case 'gameOver': text = 'GAME OVER'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
-    case 'win': text = 'YOU WIN'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
+    case 'glitch': text = '???'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
     default: return;
   }
   ctx.save();

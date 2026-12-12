@@ -63,7 +63,7 @@ async function loadGame() {
   fs.writeFileSync(
     entry,
     [
-      `export { Game } from ${JSON.stringify(src('game.ts'))};`,
+      `export { Game, KILL_SCREEN_LEVEL } from ${JSON.stringify(src('game.ts'))};`,
       `export { AudioEngine } from ${JSON.stringify(src('audio.ts'))};`,
     ].join('\n'),
   );
@@ -276,7 +276,7 @@ check('timing and 1UP constants', () => {
 
 const STEP = 1 / 60;
 const env = makeEnv();
-const { Game, AudioEngine } = await loadGame();
+const { Game, AudioEngine, KILL_SCREEN_LEVEL } = await loadGame();
 
 function newRun() {
   const audio = new AudioEngine();
@@ -427,6 +427,46 @@ check('10k 1UP: one extra life per run, re-armed by a new game', () => {
   feedDots(game, 1);
   if (snap().lives !== 4) throw new Error('new game did not re-arm the 1UP');
   return 'fires once at 10000, per run only';
+});
+
+const MAX_WAIT_FRAMES = 1200; // generous ceiling for level/ready transitions
+
+check('endless levels: 8 full clears reach level 9 — elogo included, no YOU WIN', () => {
+  const { game, frame, snap } = newRun();
+  const park = () => {
+    for (const g of snap().ghosts) {
+      g.mode = 'house';
+      g.houseTimer = 1e9;
+    }
+  };
+  for (let target = 2; target <= 9; target++) {
+    feedDots(game, 9999); // feedDots bails the moment the board clears
+    for (let i = 0; i < MAX_WAIT_FRAMES && snap().level !== target; i++) frame(1);
+    if (snap().level !== target) throw new Error(`level stuck at ${snap().level} clearing into ${target}`);
+    for (let i = 0; i < MAX_WAIT_FRAMES && snap().state !== 'playing'; i++) frame(1);
+    if (snap().state !== 'playing') throw new Error(`level ${target} never reached playing (${snap().state})`);
+    park(); // ghosts released during the wait could catch us mid-feed
+  }
+  feedTo(game, 70);
+  const b = snap().bonus;
+  if (!b || b.name !== 'elogo') throw new Error(`level 9 first spawn is ${b ? b.name : 'nothing'}, expected elogo`);
+  return '8 back-to-back clears; level 9 spawns elogo at 70 dots';
+});
+
+check('level 255 clears into the byte-overflow kill screen; a key resets the run', () => {
+  const { game, frame, snap } = newRun();
+  game.level = KILL_SCREEN_LEVEL - 1; // the byte counter about to roll over
+  feedDots(game, 9999);
+  for (let i = 0; i < MAX_WAIT_FRAMES && snap().state !== 'glitch'; i++) frame(1);
+  if (snap().state !== 'glitch') throw new Error(`state after clearing 255: ${snap().state}`);
+  const before = JSON.stringify({ x: snap().pac.x, dots: snap().dotsEaten, score: snap().score });
+  frame(180); // the kill screen is a painting, not a level
+  const after = JSON.stringify({ x: snap().pac.x, dots: snap().dotsEaten, score: snap().score });
+  if (before !== after) throw new Error(`kill screen world still running: ${before} → ${after}`);
+  game.requestRestart();
+  const s = snap();
+  if (s.state !== 'ready' || s.level !== 1 || s.score !== 0) throw new Error('kill screen does not reset the run');
+  return `${KILL_SCREEN_LEVEL} swallows the board; ENTER starts fresh at level 1`;
 });
 
 /* -------------------------------- report --------------------------------- */
