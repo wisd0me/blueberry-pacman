@@ -126,8 +126,8 @@ export class AudioEngine {
     this.blip('sawtooth', 130, 65, 0.9, 0.2, notes.length * 0.2);
   }
 
-  /** Happy fanfare on win / level complete. */
-  win(): void {
+  /** Happy fanfare on level complete. */
+  levelComplete(): void {
     const notes = [523, 659, 784, 1047, 784, 1047, 1319];
     notes.forEach((f, i) => this.blip('square', f, f, 0.16, 0.18, i * 0.13));
   }

@@ -5,7 +5,6 @@ import {
   GhostName,
   Pacman,
   Particle,
-  ROWS,
   SCORE_POPUP_LIFE,
   ScorePopup,
   SPEED_SCALE,
@@ -28,7 +27,7 @@ import {
   stepGhost,
   stepPacman,
 } from './entities.ts';
-import { drawFrame, HUD_H, BAND_H } from './renderer.ts';
+import { drawFrame } from './renderer.ts';
 import {
   ActiveBonus,
   BONUS_LIFE_MAX,
@@ -528,7 +527,7 @@ export class Game {
 
     if (this.maze.remaining <= 0) {
       this.audio.stopSiren();
-      this.audio.win();
+      this.audio.levelComplete();
       this.levelTimer = LEVEL_COMPLETE_DURATION;
       this.setState('levelComplete');
     }
@@ -742,5 +741,3 @@ export class Game {
     this.audio.stopSiren();
   }
 }
-
-export const GAME_VIEW_HEIGHT = HUD_H + ROWS * TILE + BAND_H;
