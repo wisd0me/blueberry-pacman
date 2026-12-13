@@ -533,9 +533,9 @@ function strokeMazeWalls(ctx: CanvasRenderingContext2D, maze: Maze, stroke: stri
 // is wasteful for a look that never changes. Rasterise a normal berry once and
 // a max-pulse energiser (with its glow baked in) once, then blit scaled.
 
-const BERRY_SPRITE = 8; // logical px; covers r=2.4 + leaf + highlight
+const BERRY_SPRITE = 8; // logical px; covers r=2.4 + crown + highlight
 const SUPER_MAX_R = 5 + 1.4; // pulse peak from drawPellets
-const SUPER_SPRITE = Math.ceil((SUPER_MAX_R * 1.16 + 12) * 2); // berry + leaf + blur margin
+const SUPER_SPRITE = Math.ceil((SUPER_MAX_R * 1.16 + 12) * 2); // berry + crown + blur margin
 
 let berrySprite: HTMLCanvasElement | null = null;
 let superSprite: HTMLCanvasElement | null = null;
@@ -579,15 +579,31 @@ function drawBerry(
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  // Specular highlight
+  // Specular highlight — nudged to the rim so the crown owns the upper-left
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.beginPath();
-  ctx.arc(x - r * 0.35, y - r * 0.42, Math.max(0.6, r * 0.22), 0, Math.PI * 2);
+  ctx.arc(x - r * 0.5, y - r * 0.46, Math.max(0.6, r * 0.18), 0, Math.PI * 2);
   ctx.fill();
-  // Tiny green leaf
-  ctx.fillStyle = '#3ecf6a';
+  // Cool bounce light hugging the bottom-right — cartoon plumpness, and the
+  // diagonal counterweight to the crown
+  ctx.strokeStyle = 'rgba(160,140,255,0.4)';
+  ctx.lineWidth = Math.max(0.4, r * 0.14);
   ctx.beginPath();
-  ctx.ellipse(x + r * 0.15, y - r * 0.95, r * 0.42, r * 0.18, -0.5, 0, Math.PI * 2);
+  ctx.arc(x, y, r * 0.82, -Math.PI * 0.08, Math.PI * 0.58);
+  ctx.stroke();
+  // The calyx: the blueberry's signature star crown, parked upper-left for
+  // a hip asymmetric look — the bounce light balances it bottom-right.
+  ctx.fillStyle = '#3a2296';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r * 0.38 : r * 0.16;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const px = x - r * 0.26 + Math.cos(a) * rad;
+    const py = y - r * 0.28 + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
   ctx.fill();
 }
 
