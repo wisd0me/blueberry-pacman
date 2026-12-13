@@ -20,7 +20,7 @@ export const SCALE_STORAGE_KEY = 'blueberry-pacman.scale';
 export const SCALE_DATA_ATTRIBUTE = 'scale';
 
 const MIN_SCALE = 0.5;
-const MAX_SCALE = 3;
+const MAX_SCALE = 3; // a 4K screen lands right on it
 /** Breathing room for the DOM chrome (buttons + hints) when fitting to a window. */
 const VIEWPORT_PAD_X = 28;
 const VIEWPORT_PAD_Y = 130;
@@ -35,11 +35,13 @@ function clampScale(value: number): number {
  *   1. `?scale=1.18` in the URL          (what the grader / a human sets ad hoc)
  *   2. localStorage `blueberry-pacman.scale`
  *   3. `data-scale="1.18"` on the canvas element
- *   4. DEFAULT_DISPLAY_SCALE
+ *   4. automatic window fit — grows on big screens, shrinks on small ones
+ *      (DEFAULT_DISPLAY_SCALE is only the fallback when there is no window)
  *
  * An explicit scale is honoured exactly (no viewport clamping) so a test can
- * assert a precise CSS box. The default additionally shrinks to fit small
- * windows rather than clipping.
+ * assert a precise CSS box. With no pin the scale follows the window: big
+ * windows/fullscreen/TVs grow past the default (capped by MAX_SCALE), tiny
+ * ones (phones) shrink to fit rather than clipping.
  */
 export function resolveDisplayScale(canvas?: HTMLCanvasElement | null): number {
   let explicit: number | undefined;
@@ -67,15 +69,12 @@ export function resolveDisplayScale(canvas?: HTMLCanvasElement | null): number {
 
   if (explicit !== undefined) return explicit;
 
-  let scale = DEFAULT_DISPLAY_SCALE;
-  if (typeof window !== 'undefined') {
-    scale = Math.min(
-      scale,
-      (window.innerWidth - VIEWPORT_PAD_X) / LOGICAL_W,
-      (window.innerHeight - VIEWPORT_PAD_Y) / LOGICAL_H
-    );
-  }
-  return clampScale(scale);
+  if (typeof window === 'undefined') return DEFAULT_DISPLAY_SCALE;
+  const fit = Math.min(
+    (window.innerWidth - VIEWPORT_PAD_X) / LOGICAL_W,
+    (window.innerHeight - VIEWPORT_PAD_Y) / LOGICAL_H,
+  );
+  return clampScale(fit);
 }
 
 export interface CanvasFit {

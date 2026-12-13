@@ -6,8 +6,9 @@
  *   - the game ALWAYS draws in the logical grid space (COLS×TILE + HUD_H +
  *     BAND_H; TILE, px/s speeds and
  *     tile-centre snapping are untouched by scaling);
- *   - the default display scale is 1.18 (~18% larger) and shrinks to fit small
- *     windows instead of clipping;
+ *   - the automatic scale follows the window: big windows/fullscreen/TVs
+ *     grow past the default toward MAX_SCALE, tiny ones (phones) shrink to
+ *     fit — the game never clips on either end;
  *   - a grader can pin the scale per run with `?scale=`, localStorage
  *     `blueberry-pacman.scale`, or `data-scale` on the canvas — in that priority
  *     order — and read the applied value off the DOM.
@@ -90,8 +91,11 @@ try {
 
   const big = S.fitCanvas(env.canvas, env.ctx);
   check(
-    'big window applies the 1.18 default',
-    Math.abs(big.scale - 1.18) < 1e-9 && Math.abs(big.cssWidth / S.LOGICAL_W - 1.18) < 0.01,
+    'big window grows past the default floor to fill the screen',
+    big.scale > S.DEFAULT_DISPLAY_SCALE &&
+      Math.abs(big.scale - (env.win.innerHeight - 130) / S.LOGICAL_H) < 1e-9 &&
+      big.cssWidth <= env.win.innerWidth &&
+      big.cssHeight <= env.win.innerHeight,
     `css ${big.cssWidth.toFixed(1)}x${big.cssHeight.toFixed(1)} backing ${big.backingWidth}x${big.backingHeight}`
   );
   check(
@@ -117,9 +121,17 @@ try {
   check(
     'small window shrinks to fit instead of clipping',
     fitted.scale < S.DEFAULT_DISPLAY_SCALE &&
-      small.canvas.height + 0 <= small.win.innerHeight &&
-      small.canvas.width <= small.win.innerWidth,
+      fitted.cssWidth <= small.win.innerWidth &&
+      fitted.cssHeight <= small.win.innerHeight,
     `scale ${fitted.scale.toFixed(3)} box ${fitted.cssWidth.toFixed(0)}x${fitted.cssHeight.toFixed(0)}`
+  );
+
+  const huge = use(makeEnv({ innerWidth: 3840, innerHeight: 2160 }));
+  const tv = S.fitCanvas(huge.canvas, huge.ctx);
+  check(
+    '4K screen grows but stops at MAX_SCALE',
+    Math.abs(tv.scale - 3) < 1e-9 && tv.cssWidth <= 3840 && tv.cssHeight <= 2160,
+    `scale ${tv.scale} box ${tv.cssWidth}x${tv.cssHeight}`
   );
 
   const pinned = use(makeEnv({ search: '?scale=1', innerWidth: 700, innerHeight: 760 }));
@@ -142,8 +154,9 @@ try {
   const priority = use(makeEnv({ search: '?scale=2', storage: { 'blueberry-pacman.scale': '1.5' }, dataScale: '1.05' }));
   check('URL parameter wins over localStorage and data-scale', Math.abs(S.resolveDisplayScale(priority.canvas) - 2) < 1e-9);
 
-  const junk = use(makeEnv({ search: '?scale=banana' }));
-  check('junk scale value falls back to the default instead of NaN', Math.abs(S.resolveDisplayScale() - S.DEFAULT_DISPLAY_SCALE) < 1e-9);
+  const junk = use(makeEnv({ search: '?scale=banana', innerWidth: 700, innerHeight: 760 }));
+  const junkFit = Math.min((700 - 28) / S.LOGICAL_W, (760 - 130) / S.LOGICAL_H);
+  check('junk scale value falls back to auto-fit instead of NaN', Math.abs(S.resolveDisplayScale() - junkFit) < 1e-9);
 
   const hidpi = use(makeEnv({ dpr: 2 }));
   const crisp = S.fitCanvas(hidpi.canvas, hidpi.ctx);

@@ -28,14 +28,18 @@
       background: radial-gradient(circle at 50% 20%, #131033 0%, var(--bg) 70%);
       color: var(--text);
       font-family: "BlueberryUI", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
-      overflow: hidden;
+      /* Scaling follows the window, but an extreme one (smaller even than
+         MIN_SCALE in src/scale.ts) can still overflow — 'safe center' keeps
+         the centred layout scroll-reachable instead of clipping the top out
+         of existence. */
+      overflow: auto;
     }
     #app {
       height: 100%;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      justify-content: center;
+      align-items: safe center;
+      justify-content: safe center;
       gap: calc(10px * var(--ui-scale));
       padding: calc(12px * var(--ui-scale));
     }
