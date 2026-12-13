@@ -52,6 +52,12 @@ const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
 export const KILL_SCREEN_LEVEL = 2 ** 8;
 /** Ghosts crawl through the tunnel corridors; Pac-Man and returning eyes don't. */
 export const TUNNEL_SPEED_FACTOR = 0.5;
+/**
+ * Arcade penal zone: the crawl grips only the outer columns of the tunnel
+ * row (the wrap-around stretch), NOT the whole horizontal line past the
+ * ghost house.
+ */
+export const TUNNEL_PENAL_COLS = 6;
 
 /* --------------------------------------------------------------------------
  * Intermission cutscenes — the arcade's little cartoons at level starts
@@ -800,11 +806,14 @@ export class Game {
       g.reversePending = true;
     }
 
-    // Tunnel crawl: roaming ghosts are slowed across the tunnel row (the
-    // classic catch-up lane); eyes keep full speed back to the house.
+    // Tunnel crawl: roaming ghosts are slowed across the tunnel's outer
+    // columns (the classic catch-up lane); eyes keep full speed back to the
+    // house, and the mid-row corridor under the house is normal speed.
+    const gcol = pixelToCol(g.x);
     const inTunnel =
       (g.mode === 'scatter' || g.mode === 'chase' || g.mode === 'frightened') &&
-      pixelToRow(g.y) === TUNNEL_ROW;
+      pixelToRow(g.y) === TUNNEL_ROW &&
+      (gcol < TUNNEL_PENAL_COLS || gcol >= COLS - TUNNEL_PENAL_COLS);
     // Cruise Elroy: Blinky's roaming speed lifts as the board empties.
     const roam =
       g.name === 'blinky' && (g.mode === 'scatter' || g.mode === 'chase')

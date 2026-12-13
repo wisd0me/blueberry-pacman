@@ -110,7 +110,7 @@ async function checkAsync(name, fn) {
 
 /* --------------------------------- run ----------------------------------- */
 
-const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_ROW, cutsceneForLevel } = await loadModules();
+const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_PENAL_COLS, TUNNEL_ROW, cutsceneForLevel } = await loadModules();
 const TILE = T.TILE;
 
 globalThis.window = globalThis.window ?? {
@@ -270,6 +270,19 @@ check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
   assertNear(b.speed, 240 * T.SPEED_SCALE, 1e-6, 'eye speed in the tunnel');
   assertNear(dEaten, 240 * T.SPEED_SCALE * 20 * STEP, 0.5, 'eye displacement over 20 frames');
   assert(dEaten > dChase * 1.5, `eyes (${dEaten.toFixed(1)}px) should visibly outrun the crawl (${dChase.toFixed(1)}px)`);
+  // Regression: the crawl is a ZONE, not the whole row — first column past
+  // the penal stretch runs at full roaming speed.
+  b.mode = 'chase';
+  b.x = center(TUNNEL_PENAL_COLS);
+  b.y = center(TUNNEL_ROW);
+  b.dir = 'right';
+  for (let i = 0; i < 3; i++) game.frame(STEP);
+  assertNear(
+    b.speed,
+    Math.min(G.GHOST_SPEED_MAX, G.GHOST_SPEED_BASE + level * 3) * T.SPEED_SCALE,
+    1e-6,
+    'speed just outside the penal zone (mid-row corridor)',
+  );
   return `chase ${dChase.toFixed(1)}px vs eyes ${dEaten.toFixed(1)}px per 20 frames (factor ${TUNNEL_SPEED_FACTOR})`;
 });
 
