@@ -23,6 +23,10 @@ function persistMuted(muted: boolean): void {
   }
 }
 
+/** Looping-siren output level (post-master). Half the original 0.05 — the
+ * old value was ear-wormy-loud over long chases. */
+const SIREN_GAIN = 0.025;
+
 /**
  * Procedural Web Audio API synthesizer. Zero assets.
  * All sounds are generated with oscillators + gain envelopes.
@@ -192,7 +196,7 @@ export class AudioEngine {
     lfo.frequency.value = 5.5 + intensity * 6;
     lfoGain.gain.value = 40 + intensity * 60;
 
-    gain.gain.value = 0.05;
+    gain.gain.value = SIREN_GAIN;
 
     lfo.connect(lfoGain);
     lfoGain.connect(osc.frequency);
