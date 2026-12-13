@@ -291,7 +291,7 @@ const parkGhosts = () => {
 
 // 7. The real Game arms the dot pause the frame a blueberry goes down.
 check('Game arms the dot pause on eat', () => {
-  for (let i = 0; i < 150 && snap().state !== 'playing'; i++) frame();
+  for (let i = 0; i < 1500 && snap().state !== 'playing'; i++) frame(); // READY + level-1 cutscene
   assert(snap().state === 'playing', `still ${snap().state} after READY`);
   parkGhosts();
   const p = snap().pac;
@@ -335,7 +335,7 @@ check('resetPositions clears a pending eat pause', () => {
 //     The level clear must win, always.
 check('a collision on the last-dot frame cannot override levelComplete', () => {
   game.startGame();
-  for (let i = 0; i < 150 && snap().state !== 'playing'; i++) frame();
+  for (let i = 0; i < 1500 && snap().state !== 'playing'; i++) frame(); // READY + level-1 cutscene
   assert(snap().state === 'playing', `still ${snap().state} after READY`);
   // Leave exactly one pellet, under Pac-Man; everything else is declared eaten.
   const p = snap().pac;
@@ -378,7 +378,7 @@ check('high score persists the moment the record updates', () => {
   const game2 = new Game(makeCanvas(), new AudioEngine(), { onStateChange() {}, onMuteChange() {} });
   const s2 = () => game2.debugSnapshot();
   game2.startGame();
-  for (let i = 0; i < 150 && s2().state !== 'playing'; i++) game2.frame(STEP);
+  for (let i = 0; i < 1500 && s2().state !== 'playing'; i++) game2.frame(STEP);
   assert(s2().state === 'playing', `still ${s2().state} after READY`);
   assert(store.size === 0, `no save before any record, but storage has ${[...store]}`);
   const p = s2().pac;

@@ -132,6 +132,37 @@ export class AudioEngine {
     notes.forEach((f, i) => this.blip('square', f, f, 0.16, 0.18, i * 0.13));
   }
 
+  /**
+   * Procedural intermission tunes — the arcade scored its cutscenes (the
+   * "coffee break" tradition); ours are original blip riffs, one per scene.
+   * Returns the riff length in seconds so the game can loop it for the
+   * scene's duration; the last riff only starts if it still fits.
+   */
+  intermission(name: 'faceoff' | 'galagon' | 'chaser'): number {
+    if (name === 'faceoff') {
+      // Tip-toeing riff that ends on a startled leap (Blinky clocks Pac).
+      const notes = [330, 330, 294, 330, 440, 330, 294, 330, 494, 587, 659, 880];
+      notes.forEach((f, i) =>
+        this.blip('square', f, f, i >= notes.length - 3 ? 0.16 : 0.07, 0.15, i * 0.09),
+      );
+      return 1.2;
+    }
+    if (name === 'galagon') {
+      // Incoming-formation swoop: detuned layers answering each other.
+      const notes = [1047, 880, 784, 659, 587, 494, 392, 330];
+      notes.forEach((f, i) => {
+        this.blip('triangle', f, f * 0.98, 0.1, 0.16, i * 0.08);
+        this.blip('square', f / 2, f / 2, 0.1, 0.09, i * 0.08 + 0.04);
+      });
+      return 0.8;
+    }
+    // Full-throttle chase: machine-gun ascending steps.
+    for (let i = 0; i < 10; i++) {
+      this.blip('square', 220 + i * 90, 260 + i * 90, 0.05, 0.14, i * 0.06);
+    }
+    return 0.65;
+  }
+
   /** Bright double-rise when a maze bonus item is collected. */
   bonusPickup(): void {
     this.blip('square', 523, 1046, 0.12, 0.2, 0);

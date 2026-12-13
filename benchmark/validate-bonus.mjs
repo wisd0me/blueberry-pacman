@@ -285,7 +285,11 @@ function newRun() {
   audio.extraLife = () => calls.extraLife++;
   const game = new Game(env.canvas, audio, { onStateChange() {}, onMuteChange() {} });
   game.startGame();
-  for (let i = 0; i < 130; i++) game.frame(STEP); // burn READY
+  // Burn READY *and* the level-1 intermission cartoon before feeding dots.
+  for (let i = 0; i < 1500 && game.debugSnapshot().state !== 'playing'; i++) game.frame(STEP);
+  if (game.debugSnapshot().state !== 'playing') {
+    throw new Error(`newRun stuck in ${game.debugSnapshot().state}`);
+  }
   // Park every ghost in the house so teleport-based checks never collide.
   for (const g of game.debugSnapshot().ghosts) {
     g.mode = 'house';

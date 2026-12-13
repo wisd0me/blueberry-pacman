@@ -200,7 +200,7 @@ check('first keypress starts the run and the siren is live at playing', () => {
   frame(5); // mid-tail: still frozen, still facing left, still ready
   assert(snap().state === 'ready' && snap().pac.facing === 'left', 'pac turned or moved before the flip');
   let i = 0;
-  for (; i < 400 && snap().state === 'ready'; i++) frame(1);
+  for (; i < 1600 && snap().state !== 'playing'; i++) frame(1); // ready → cutscene → ready → GO
   assert(snap().state === 'playing', `never reached playing (${snap().state} after ${i} frames)`);
   assert(audio.sirenActive === true, 'siren still silent at the ready→playing flip');
   frame(3);

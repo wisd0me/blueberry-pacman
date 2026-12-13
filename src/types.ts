@@ -96,6 +96,7 @@ export type GhostMode = 'house' | 'leaving' | 'scatter' | 'chase' | 'frightened'
 
 export type GameState =
   | 'ready'
+  | 'cutscene'
   | 'playing'
   | 'paused'
   | 'dying'

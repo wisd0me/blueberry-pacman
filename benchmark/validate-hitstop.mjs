@@ -177,8 +177,8 @@ check('READY! clears and play begins', () => {
     g.mode = 'house';
     g.houseTimer = 999; // park them so the test drives collisions, not the AI
   }
-  for (let i = 0; i < 150 && snap().state !== 'playing'; i++) frame();
-  assert(snap().state === 'playing', `still ${snap().state} after 2.5s`);
+  for (let i = 0; i < 1500 && snap().state !== 'playing'; i++) frame();
+  assert(snap().state === 'playing', `still ${snap().state} after 25s (cutscene included)`);
   return `state=${snap().state}`;
 });
 

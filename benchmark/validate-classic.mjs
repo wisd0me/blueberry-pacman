@@ -32,7 +32,7 @@ async function loadModules() {
   fs.writeFileSync(
     entry,
     [
-      `export { Game, TUNNEL_SPEED_FACTOR } from ${JSON.stringify(src('game.ts'))};`,
+      `export { Game, TUNNEL_SPEED_FACTOR, cutsceneForLevel } from ${JSON.stringify(src('game.ts'))};`,
       `export { TUNNEL_ROW } from ${JSON.stringify(src('maze.ts'))};`,
       `export { AudioEngine } from ${JSON.stringify(src('audio.ts'))};`,
       `export * as T from ${JSON.stringify(src('types.ts'))};`,
@@ -110,7 +110,7 @@ async function checkAsync(name, fn) {
 
 /* --------------------------------- run ----------------------------------- */
 
-const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_ROW } = await loadModules();
+const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_ROW, cutsceneForLevel } = await loadModules();
 const TILE = T.TILE;
 
 globalThis.window = globalThis.window ?? {
@@ -121,7 +121,8 @@ globalThis.window = globalThis.window ?? {
 };
 
 const { canvas } = makeCanvas();
-const game = new Game(canvas, new AudioEngine(), { onStateChange() {}, onMuteChange() {} });
+const audio = new AudioEngine();
+const game = new Game(canvas, audio, { onStateChange() {}, onMuteChange() {} });
 const STEP = 1 / 60;
 
 const snap = () => game.debugSnapshot();
@@ -324,6 +325,99 @@ check('elroy: only blinky lifts, and Elroy skips scheduled reversals', () => {
   assert(p.reversePending === true, 'pinky missed the scheduled reversal');
   assert(b.reversePending === false, 'Cruise Elroy bounced on a schedule switch');
   return `blinky ${roamBase.toFixed(1)}→${b.speed.toFixed(1)}px/s, reversal immunity ok`;
+});
+
+// Rung: intermission cutscenes — the witnessed arcade cadence (boards 1–2
+// quiet, then scenes open levels 3, 6, 10, 14, 18…) on a live board.
+check('cutscene: arcade cadence — faceoff after the 2nd clear, galagon after the 5th, chase every 4th', () => {
+  const got = JSON.stringify([1, 2, 3, 4, 5, 6, 10, 14, 17, 18, 256].map(cutsceneForLevel));
+  const want = JSON.stringify([null, null, 'faceoff', null, null, 'galagon', 'chaser', 'chaser', null, 'chaser', null]);
+  assert(got === want, `cutsceneForLevel(1,2,3,4,5,6,10,14,17,18,256)=${got}, expected ${want}`);
+  return 'quiet through boards 1–2 → faceoff@3 → galagon@6 → chase after 9, 13, 17… (kill screen exempt)';
+});
+
+// Teleport Pac-Man over every remaining pellet (park ghosts first or the
+// walk crosses live hitboxes).
+function feedAll() {
+  const s = snap();
+  const pac = s.pac;
+  for (let r = 0; r < T.ROWS; r++) {
+    for (let c = 0; c < T.COLS; c++) {
+      const t = s.maze.tileAt(c, r);
+      if (t !== '.' && t !== 'o') continue;
+      pac.x = center(c);
+      pac.y = center(r);
+      game.handlePellets();
+    }
+  }
+}
+
+check('cutscene: scenes run live — quiet boards, looping tunes, zero simulation, death silent', () => {
+  let jingles = 0;
+  audio.intermission = () => {
+    jingles++; // stub returns undefined — the game clamps the riff clock to 1s
+  };
+  game.startGame();
+
+  // Ride the entry into `target` (finish the previous board first) and log
+  // how it opens: which cartoon, how many jingle loops, whether it stayed
+  // scripted (dots + score frozen, runners locked to the tunnel lane).
+  const enterLevel = (target) => {
+    let scene = null;
+    let frozen = null;
+    const j0 = jingles;
+    let guard = 0;
+    for (;;) {
+      game.frame(STEP);
+      const s = snap();
+      if (s.state === 'cutscene') {
+        assert(s.cutscene !== null, 'cutscene state without scene data');
+        scene ??= s.cutscene.name;
+        frozen ??= { remaining: s.maze.remaining, score: s.score };
+        assert(
+          s.maze.remaining === frozen.remaining && s.score === frozen.score,
+          `the level ${target} cartoon simulated gameplay`,
+        );
+        assert(s.cutscene.name === scene, 'scene name flickered mid-play');
+        assert(s.pac.y === center(TUNNEL_ROW), 'scene runner left the tunnel lane');
+      }
+      if (s.state === 'playing' && s.level === target) break;
+      if (++guard > 4000) throw new Error(`never reached playing@${target} (${s.state})`);
+    }
+    return { scene, loops: jingles - j0 };
+  };
+
+  const openings = new Map();
+  openings.set(1, enterLevel(1));
+  for (let target = 2; target <= 10; target++) {
+    parkAll();
+    feedAll();
+    openings.set(target, enterLevel(target));
+  }
+
+  const expect = {
+    1: null, 2: null, 3: 'faceoff', 4: null, 5: null,
+    6: 'galagon', 7: null, 8: null, 9: null, 10: 'chaser',
+  };
+  for (const [lvl, want] of Object.entries(expect)) {
+    const got = openings.get(Number(lvl));
+    assert(got.scene === want, `level ${lvl} opened with ${got.scene}, expected ${want}`);
+    if (want) assert(got.loops >= 4, `level ${lvl} tune only played ${got.loops}× — must loop`);
+    else assert(got.loops === 0, `level ${lvl} played ${got.loops} jingle(s) with no scene`);
+  }
+
+  // Post-death revive must NOT replay the level's cartoon.
+  game.resetPositions();
+  let replayed = false;
+  const jd = jingles;
+  let guard = 0;
+  while (snap().state !== 'playing' && guard++ < 3000) {
+    if (snap().state === 'cutscene') replayed = true;
+    game.frame(STEP);
+  }
+  assert(snap().state === 'playing' && snap().level === 10, 'death never resumed play');
+  assert(!replayed && jingles === jd, 'the cadence cartoon replayed after death');
+  return 'boards 1–2 straight to play; faceoff@3, galagon@6, chase@10 looped clean; death silent';
 });
 
 /* -------------------------------- report --------------------------------- */

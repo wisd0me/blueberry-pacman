@@ -283,11 +283,11 @@ function moveAlongGrid(
   wrapEntity(e);
 }
 
-/** Advance Pac-Man with delta-time movement, arcade cornering and a buffered input queue. */
-export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
-  ageInputBuffer(pac, dt);
-
-  // Mouth animation
+/**
+ * Ping-pong Pac-Man's jaw. Shared with the cutscene presenter, which never
+ * runs stepPacman but must still show him clamping like in the real game.
+ */
+export function animateMouth(pac: Pacman, dt: number): void {
   const swing = 9 * SPEED_SCALE * dt * 0.7; // 30% slower jaw animation
   if (pac.mouthOpen) {
     pac.mouthAngle += swing;
@@ -297,6 +297,14 @@ export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
     if (pac.mouthAngle <= 0.03) pac.mouthOpen = true;
   }
   if (pac.dir === 'none') pac.mouthAngle = 0.22;
+}
+
+/** Advance Pac-Man with delta-time movement, arcade cornering and a buffered input queue. */
+export function stepPacman(pac: Pacman, maze: Maze, dt: number): void {
+  ageInputBuffer(pac, dt);
+
+  // Mouth animation
+  animateMouth(pac, dt);
 
   // Dot-eat micro-pause: shave this tick's movement without losing sub-frame
   // precision across refresh rates. Input buffering and the mouth keep running

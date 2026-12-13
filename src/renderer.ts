@@ -61,6 +61,8 @@ export interface FrameData {
   startHint: boolean;
   /** Live maze bonus item (see bonus.ts) drawn below Pac-Man, or null. */
   bonus: ActiveBonus | null;
+  /** Intermission presentation (see game.ts cutscenes); null outside them. */
+  cutscene: { name: 'faceoff' | 'galagon' | 'chaser'; t: number } | null;
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
@@ -69,10 +71,12 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
   ctx.translate(0, HUD_H);
   drawMaze(ctx, f);
   drawPellets(ctx, f);
+  if (f.cutscene) drawCutsceneStage(ctx); // the cartoon owns the whole board
   drawBonus(ctx, f);
   drawParticles(ctx, f.particles);
+  const pursuing = f.cutscene?.name === 'chaser'; // pursuit cartoon look
   if (f.state !== 'dying') {
-    if (!f.frozenGhost) drawPacman(ctx, f.pac, 1, 0);
+    if (!f.frozenGhost) drawPacman(ctx, f.pac, pursuing ? CUTSCENE_PAC_SCALE : 1, 0);
   } else {
     drawPacmanDeath(ctx, f.pac, f.deathProgress);
   }
@@ -80,14 +84,60 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
     // The kill screen's release table overflowed — nothing ever leaves home.
     if (f.state === 'glitch') break;
     if (g.name === f.frozenGhost) continue;
-    drawGhost(ctx, g, f.frightActive, f.frightFlashing);
+    drawGhost(ctx, g, pursuing || f.frightActive, pursuing ? false : f.frightFlashing);
   }
   if (f.state === 'glitch') drawGlitchLayer(ctx);
   drawPopups(ctx, f.popups);
+  if (f.cutscene) drawCutsceneFx(ctx, f);
   ctx.restore();
   drawHud(ctx, f.hud);
   drawBonusBand(ctx, f);
   drawOverlay(ctx, f.state, f.startHint, f.time);
+}
+
+/**
+ * In the pursuit cartoon Pac-Man looms twice his size and the ghosts run
+ * frightened-blue (solid, no flash) — the classic intermission sizing.
+ */
+const CUTSCENE_PAC_SCALE = 2;
+
+/**
+ * The arcade intermission blanks the whole board — one black stage between
+ * the HUD and the bottom band while the cartoon plays on it.
+ */
+function drawCutsceneStage(ctx: CanvasRenderingContext2D): void {
+  ctx.save();
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, ROWS * TILE);
+  ctx.restore();
+}
+
+/**
+ * Faceoff's "!" bubble: Blinky clocks Pac-Man a beat before everyone bolts
+ * (window mirrors the scene's faces table in game.ts — visual timing data,
+ * kept where it is drawn).
+ */
+const FACEOFF_BUBBLE_T0 = 2.0;
+const FACEOFF_BUBBLE_T1 = 4.0;
+
+function drawCutsceneFx(ctx: CanvasRenderingContext2D, f: FrameData): void {
+  const c = f.cutscene;
+  if (!c || c.name !== 'faceoff' || c.t < FACEOFF_BUBBLE_T0 || c.t > FACEOFF_BUBBLE_T1) return;
+  const blinky = f.ghosts.find((g) => g.name === 'blinky');
+  if (!blinky) return;
+  const x = blinky.x;
+  const y = blinky.y - 17;
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#101028';
+  ctx.font = `bold 13px ${UI_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', x, y + 1);
+  ctx.restore();
 }
 
 function isWallAt(maze: Maze, c: number, r: number): boolean {

@@ -1,4 +1,5 @@
 import {
+  COLS,
   Direction,
   GameState,
   Ghost,
@@ -26,6 +27,7 @@ import {
   queueInput,
   stepGhost,
   stepPacman,
+  animateMouth,
 } from './entities.ts';
 import { drawFrame } from './renderer.ts';
 import {
@@ -50,6 +52,128 @@ const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
 export const KILL_SCREEN_LEVEL = 2 ** 8;
 /** Ghosts crawl through the tunnel corridors; Pac-Man and returning eyes don't. */
 export const TUNNEL_SPEED_FACTOR = 0.5;
+
+/* --------------------------------------------------------------------------
+ * Intermission cutscenes — the arcade's little cartoons at level starts
+ * (level 1 "faceoff", level 2 "galagon", then a lap race every fourth
+ * level). Pure presentation: scripted keyframe tracks replace simulation
+ * for a few seconds along the tunnel row (our stand-in for the arcade's
+ * replaced-wall stage), then the level starts for real.
+ * -------------------------------------------------------------------------- */
+
+export type CutsceneName = 'faceoff' | 'galagon' | 'chaser';
+
+/** Which intermission a level opens with — the arcade cadence: nothing for
+ *  the first two boards, then the cartoons land after the 2nd, 5th and 9th
+ *  clears (opening levels 3, 6 and 10) and every 4th level on (14, 18, 22…).
+ *  The kill screen gets no cartoon. */
+export function cutsceneForLevel(level: number): CutsceneName | null {
+  if (level >= KILL_SCREEN_LEVEL) return null;
+  if (level === 3) return 'faceoff';
+  if (level === 6) return 'galagon';
+  if (level >= 10 && (level - 2) % CUTSCENE_PERIOD === 0) return 'chaser';
+  return null;
+}
+
+const CUTSCENE_PERIOD = 4;
+const CUTSCENE_DURATION: Record<CutsceneName, number> = {
+  faceoff: 5.4,
+  galagon: 5.2,
+  chaser: 5.0,
+};
+
+/** One scripted participant: x keyframes on a fixed lane (+ in-place flips). */
+interface SceneActor {
+  who: GhostName | 'pac';
+  y: number;
+  keys: Array<[time: number, x: number]>;
+  faces?: Array<[time: number, dir: Direction]>;
+  /** Tunnel-width modulo — the chase laps the board edge to edge. */
+  wrap?: boolean;
+}
+
+/** Piecewise-linear keyframe sampling; dir 'none' = standing still. */
+function sampleTrack(
+  keys: Array<[time: number, x: number]>,
+  t: number,
+): { x: number; dir: Direction } {
+  if (t <= keys[0][0]) return { x: keys[0][1], dir: 'none' };
+  for (let i = 1; i < keys.length; i++) {
+    const [t0, x0] = keys[i - 1];
+    const [t1, x1] = keys[i];
+    if (t <= t1) {
+      const f = t1 === t0 ? 1 : (t - t0) / (t1 - t0);
+      return { x: x0 + (x1 - x0) * f, dir: x1 === x0 ? 'none' : x1 > x0 ? 'right' : 'left' };
+    }
+  }
+  return { x: keys[keys.length - 1][1], dir: 'none' };
+}
+
+/** Choreography tables (seconds / logical px). Literal timelines are scene
+ *  data, not scattered physics magic — each scene reads top to bottom. */
+function buildSceneActors(name: CutsceneName): SceneActor[] {
+  const cy = TUNNEL_ROW * TILE + TILE / 2;
+  const cx = (col: number) => col * TILE + TILE / 2;
+  const offRight = COLS * TILE + 40;
+  const offLeft = -40;
+
+  if (name === 'faceoff') {
+    const stand = [18, 19, 20, 21] as const; // blinky … clyde, backs turned
+    const actors: SceneActor[] = [
+      { who: 'pac', y: cy, keys: [[0, offLeft], [2.6, cx(8)], [CUTSCENE_DURATION.faceoff, cx(8)]] },
+    ];
+    stand.forEach((col, i) => {
+      actors.push({
+        who: (['blinky', 'pinky', 'inky', 'clyde'] as const)[i],
+        y: cy,
+        keys: [[0, cx(col)], [4.0, cx(col)], [5.2, offRight]],
+        // Blinky clocks Pac-Man (the "!"), then everyone bolts right.
+        faces: i === 0 ? [[0, 'right'], [2.0, 'left'], [4.0, 'right']] : [[0, 'right'], [4.0, 'right']],
+      });
+    });
+    return actors;
+  }
+
+  if (name === 'galagon') {
+    const fly = (
+      who: GhostName,
+      lane: number,
+      trail: number,
+      pass1: number,
+      rejoin: number,
+      pass2: number,
+    ): SceneActor => ({
+      who,
+      y: cy + lane * TILE,
+      keys: [
+        [0, offRight + trail],
+        [pass1, offLeft - trail],
+        [rejoin, offRight + trail],
+        [pass2, offLeft - trail],
+      ],
+    });
+    return [
+      { who: 'pac', y: cy, keys: [[0, offLeft], [3.2, cx(8)], [CUTSCENE_DURATION.galagon, cx(8)]] },
+      fly('blinky', 0, 0, 2.2, 2.7, 4.3),
+      fly('pinky', -1, 30, 2.4, 2.9, 4.5),
+      fly('inky', 1, 30, 2.55, 3.05, 4.6),
+      fly('clyde', 0, 60, 2.7, 3.2, 4.7),
+    ];
+  }
+
+  // chaser: a full-speed lap race through the tunnel — frightened Blinky
+  // flees AHEAD and the big Pac-Man hunts him forever, never the other way
+  // around (that's the arcade scene: the hunter never gets the meal).
+  // Equal speeds keep a constant, forever-out-of-reach gap — big Pac's jaw
+  // radius is ~24px, so anything tighter and Blinky sits INSIDE him.
+  const pace = 165;
+  const lead = 70; // constant centre-to-centre gap — always a bit behind, never inside
+  const dur = CUTSCENE_DURATION.chaser;
+  return [
+    { who: 'pac', y: cy, wrap: true, keys: [[0, cx(4)], [dur, cx(4) + pace * dur]] },
+    { who: 'blinky', y: cy, wrap: true, keys: [[0, cx(4) + lead], [dur, cx(4) + lead + pace * dur]] },
+  ];
+}
 const DEATH_DURATION = 1.6;
 const READY_DURATION = 2;
 /** READY left after the starting gesture — a blink, not a countdown. */
@@ -118,6 +242,17 @@ export class Game {
    * Gates call startGame() programmatically, which never arms this flag.
    */
   private waitingForGesture = false;
+  /** Intermission bookkeeping: which scene runs, its clock, and its cast. */
+  private cutsceneName: CutsceneName | null = null;
+  private cutsceneTimer = 0;
+  /** Loop clock for the scene's jingle (arcade tunes repeat throughout). */
+  private cutsceneRiff = 0;
+  private cutsceneJingleTimer = 0;
+  private sceneActors: SceneActor[] = [];
+  /** Level whose intermission already played (one showing per level per run). */
+  private cutsceneLevelPlayed = 0;
+  /** Direction pre-armed during the READY before a cutscene (carried across). */
+  private launchDir: Direction = 'none';
 
   constructor(canvas: HTMLCanvasElement, audio: AudioEngine, ui: GameUiCallbacks) {
     const ctx = canvas.getContext('2d');
@@ -259,6 +394,8 @@ export class Game {
     this.dotsEaten = 0;
     this.bonusSpawns = 0;
     this.oneUpAwarded = false; // one extra life per RUN, re-armed here only
+    this.cutsceneLevelPlayed = 0; // a fresh run gets its intermissions again
+    this.launchDir = 'none';
     this.particles = [];
     this.popups = [];
     this.maze.reset();
@@ -269,6 +406,52 @@ export class Game {
   requestRestart(): void {
     if (this.state === 'gameOver' || this.state === 'glitch') {
       this.startGame();
+    }
+  }
+
+  private beginCutscene(name: CutsceneName): void {
+    this.cutsceneName = name;
+    this.cutsceneTimer = 0;
+    this.sceneActors = buildSceneActors(name);
+    // Everyone starts parked; the scene's cast is dressed as roaming ghosts
+    // (sprites + facing follow the tracks), the rest stay locked in the house
+    // and are filtered out of the frame anyway.
+    for (const g of this.ghosts) {
+      g.mode = 'house';
+      g.houseTimer = 1e9;
+      g.reversePending = false;
+      if (this.sceneActors.some((a) => a.who === g.name)) g.mode = 'scatter';
+    }
+    this.setState('cutscene');
+    // The tune loops for the scene's duration; a stubbed engine returning
+    // garbage still gets a sane retrigger clock.
+    const riff = this.audio.intermission(name);
+    this.cutsceneRiff = Number.isFinite(riff) && riff > 0 ? riff : 1;
+    this.cutsceneJingleTimer = this.cutsceneRiff;
+    this.applySceneTracks(); // stage at t=0 before the first frame renders
+  }
+
+  private applySceneTracks(): void {
+    const t = this.cutsceneTimer;
+    const worldW = COLS * TILE;
+    for (const a of this.sceneActors) {
+      const ent = a.who === 'pac' ? this.pac : this.ghosts.find((g) => g.name === a.who);
+      if (!ent) continue;
+      const s = sampleTrack(a.keys, t);
+      ent.x = a.wrap ? ((s.x % worldW) + worldW) % worldW : s.x;
+      ent.y = a.y;
+      if (s.dir !== 'none') {
+        ent.dir = s.dir;
+        if (ent === this.pac) this.pac.facing = s.dir;
+      }
+      if (a.faces) {
+        for (const [ft, fd] of a.faces) {
+          if (t >= ft) {
+            ent.dir = fd;
+            if (ent === this.pac) this.pac.facing = fd;
+          }
+        }
+      }
     }
   }
 
@@ -386,8 +569,16 @@ export class Game {
           // Reveal the direction armed during READY now — facing flips with
           // the GO, not at the keypress.
           if (this.pac.dir !== 'none') this.pac.facing = this.pac.dir;
-          this.setState('playing');
-          this.startSiren();
+          const scene = cutsceneForLevel(this.level);
+          if (scene && this.cutsceneLevelPlayed !== this.level) {
+            // The cartoon replaces the GO — keep the pre-armed input so the
+            // second READY (after the scene) launches the way the player asked.
+            this.launchDir = this.pac.dir;
+            this.beginCutscene(scene);
+          } else {
+            this.setState('playing');
+            this.startSiren();
+          }
         }
         break;
       case 'playing':
@@ -404,6 +595,39 @@ export class Game {
           }
         }
         break;
+      case 'cutscene': {
+        const name = this.cutsceneName;
+        if (!name) {
+          this.resetPositions(); // defensive: never strand the state
+          break;
+        }
+        this.cutsceneTimer += dt;
+        this.cutsceneJingleTimer -= dt;
+        if (
+          this.cutsceneJingleTimer <= 0 &&
+          this.cutsceneTimer + this.cutsceneRiff <= CUTSCENE_DURATION[name]
+        ) {
+          this.audio.intermission(name);
+          this.cutsceneJingleTimer = this.cutsceneRiff;
+        }
+        this.applySceneTracks();
+        animateMouth(this.pac, dt); // clamping jaw, exactly like in-game
+        for (const g of this.ghosts) g.wigglePhase += dt * 2 * SPEED_SCALE;
+        if (this.cutsceneTimer >= CUTSCENE_DURATION[name]) {
+          this.cutsceneLevelPlayed = this.level;
+          this.cutsceneName = null;
+          this.sceneActors = [];
+          this.resetPositions(); // back to READY — then the level starts for real
+          if (this.launchDir !== 'none') {
+            const p = this.pac;
+            if (canGo(this.maze, pixelToCol(p.x), pixelToRow(p.y), this.launchDir, false)) {
+              p.dir = this.launchDir;
+            }
+            this.launchDir = 'none';
+          }
+        }
+        break;
+      }
       case 'levelComplete':
         this.levelTimer -= dt;
         this.levelFlash = true;
@@ -683,7 +907,9 @@ export class Game {
       maze: this.maze,
       time: this.time,
       pac: this.pac,
-      ghosts: this.ghosts,
+      ghosts: this.state === 'cutscene'
+        ? this.ghosts.filter((g) => this.sceneActors.some((a) => a.who === g.name))
+        : this.ghosts,
       particles: this.particles,
       popups: this.popups,
       bonus: this.bonus,
@@ -701,6 +927,10 @@ export class Game {
       deathProgress: this.state === 'dying' ? Math.min(1, this.deathTimer / DEATH_DURATION) : 0,
       levelFlash: this.levelFlash,
       startHint: this.waitingForGesture,
+      cutscene:
+        this.state === 'cutscene' && this.cutsceneName
+          ? { name: this.cutsceneName, t: this.cutsceneTimer }
+          : null,
     });
   }
 
@@ -733,6 +963,7 @@ export class Game {
     ai: GhostAI;
     bonus: ActiveBonus | null;
     dotsEaten: number;
+    cutscene: { name: CutsceneName; t: number } | null;
   } {
     return {
       state: this.state,
@@ -752,6 +983,10 @@ export class Game {
       ai: this.ai,
       bonus: this.bonus,
       dotsEaten: this.dotsEaten,
+      cutscene:
+        this.state === 'cutscene' && this.cutsceneName
+          ? { name: this.cutsceneName, t: this.cutsceneTimer }
+          : null,
     };
   }
 
