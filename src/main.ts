@@ -1,6 +1,7 @@
 import { AudioEngine } from './audio.ts';
 import { Game } from './game.ts';
 import { fitCanvas } from './scale.ts';
+import { attachSwipeInput } from './touch.ts';
 
 /**
  * The UI typeface ships with the build (no CDN): Vite serves it from
@@ -38,6 +39,7 @@ function main(): void {
   if (ctx) fitCanvas(canvas, ctx);
 
   const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement | null;
+  const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement | null;
   const playAgainBtn = document.getElementById('play-again-btn') as HTMLButtonElement | null;
 
   const audio = new AudioEngine();
@@ -46,6 +48,9 @@ function main(): void {
       if (playAgainBtn) {
         playAgainBtn.hidden = !(state === 'gameOver' || state === 'glitch');
       }
+      // Keeps PAUSE/RESUME honest however the pause happened: button, P key
+      // or the visibility auto-pause.
+      if (pauseBtn) pauseBtn.textContent = state === 'paused' ? 'RESUME' : 'PAUSE';
     },
     onMuteChange: (muted) => {
       if (muteBtn) muteBtn.textContent = muted ? 'UNMUTE' : 'MUTE';
@@ -64,11 +69,18 @@ function main(): void {
   window.addEventListener('keydown', unlock);
 
   muteBtn?.addEventListener('click', () => game.toggleMute());
-  const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement | null;
+
+  // Swipes on the maze steer Pac-Man through the same funnel as the keys.
+  attachSwipeInput(canvas, (dir) => game.applyDirection(dir));
+
+  // Backgrounding the app (home button, webview tab switch) must not leave a
+  // live chase frozen behind the browser — auto-pause on the way out.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && game.debugSnapshot().state === 'playing') game.togglePause();
+  });
   pauseBtn?.addEventListener('click', () => {
     audio.unlock();
     game.togglePause();
-    pauseBtn.textContent = game.debugSnapshot().state === 'paused' ? 'RESUME' : 'PAUSE';
   });
   playAgainBtn?.addEventListener('click', () => {
     audio.unlock();

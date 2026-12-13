@@ -494,26 +494,7 @@ export class Game {
     };
     if (dirMap[key]) {
       e.preventDefault();
-      const dir = dirMap[key];
-      if (this.state === 'playing') {
-        queueInput(this.pac, dir);
-      } else if (this.state === 'ready') {
-        // Classic behavior: pressing during READY pre-arms the spawn
-        // direction — but ONLY turns the spawn tile can actually execute.
-        // Accepting a blocked one (up/right from spawn are walls) made
-        // Pac-Man spin around and stare at the wall on the live frame
-        // before he had taken a single step. Impossible presses are simply
-        // ignored and the classic auto-left launch stands.
-        // DIR only — nothing steps while READY runs, so the turn stays
-        // invisible until the flip, when facing syncs and movement starts
-        // in the very same frame (no turn-then-pause hiccup).
-        // (The in-play input buffer is only 0.22s — it would expire long
-        // before the flip.)
-        if (canGo(this.maze, pixelToCol(this.pac.x), pixelToRow(this.pac.y), dir, false)) {
-          this.pac.dir = dir;
-        }
-      }
-      return;
+      this.applyDirection(dirMap[key]);
     }
     if (key === 'p') {
       this.togglePause();
@@ -527,6 +508,31 @@ export class Game {
       this.requestRestart();
     }
   };
+
+  /**
+   * The shared direction funnel: keyboard, swipes (src/touch.ts) and any
+   * future input all land here.
+   */
+  applyDirection(dir: Direction): void {
+    if (this.state === 'playing') {
+      queueInput(this.pac, dir);
+    } else if (this.state === 'ready') {
+      // Classic behavior: pressing during READY pre-arms the spawn
+      // direction — but ONLY turns the spawn tile can actually execute.
+      // Accepting a blocked one (up/right from spawn are walls) made
+      // Pac-Man spin around and stare at the wall on the live frame
+      // before he had taken a single step. Impossible presses are simply
+      // ignored and the classic auto-left launch stands.
+      // DIR only — nothing steps while READY runs, so the turn stays
+      // invisible until the flip, when facing syncs and movement starts
+      // in the very same frame (no turn-then-pause hiccup).
+      // (The in-play input buffer is only 0.22s — it would expire long
+      // before the flip.)
+      if (canGo(this.maze, pixelToCol(this.pac.x), pixelToRow(this.pac.y), dir, false)) {
+        this.pac.dir = dir;
+      }
+    }
+  }
 
   /** P key, PAUSE button and the background auto-pause all funnel here. */
   togglePause(): void {
