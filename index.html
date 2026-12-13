@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Blueberry Pac-Man</title>
   <style>
     :root {
@@ -33,19 +33,37 @@
          the centred layout scroll-reachable instead of clipping the top out
          of existence. */
       overflow: auto;
+      /* Mobile lockdown: no text selection, no pull-to-refresh, no tap flash.
+         Swipes over the GAME itself are hard-banned by touch-action on the
+         shell below; scrolling stays legal everywhere else. */
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
     #app {
-      height: 100%;
+      /* dvh tracks the real visible height as Android/Chrome hide and show
+         their browser UI; vh is the fallback for old engines. The safe-area
+         padding keeps notch and nav bars off the HUD and the bonus band. */
+      height: 100vh;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: safe center;
       justify-content: safe center;
       gap: calc(10px * var(--ui-scale));
-      padding: calc(12px * var(--ui-scale));
+      padding:
+        calc(12px * var(--ui-scale) + env(safe-area-inset-top))
+        calc(12px * var(--ui-scale) + env(safe-area-inset-right))
+        calc(12px * var(--ui-scale) + env(safe-area-inset-bottom))
+        calc(12px * var(--ui-scale) + env(safe-area-inset-left));
     }
     #game-shell {
       position: relative;
       line-height: 0;
+      /* The play surface: every browser gesture dies here so swipes can
+         become Pac-Man turns (src/touch.ts). */
+      touch-action: none;
     }
     canvas {
       background: #05030f;
@@ -79,6 +97,12 @@
       letter-spacing: 1px;
       text-align: center;
     }
+    /* Touch devices get touch truths; keyboards get keyboard truths. */
+    .hint-touch { display: none; }
+    @media (pointer: coarse) {
+      .hint-keys { display: none; }
+      .hint-touch { display: inline; }
+    }
   </style>
 </head>
 <body>
@@ -98,9 +122,13 @@
     </div>
     <div id="controls">
       <button id="mute-btn" type="button">MUTE</button>
+      <button id="pause-btn" type="button">PAUSE</button>
       <button id="play-again-btn" type="button" hidden>PLAY AGAIN</button>
     </div>
-    <div id="hints">ARROWS / WASD TO MOVE &nbsp;•&nbsp; P TO PAUSE &nbsp;•&nbsp; M TO MUTE</div>
+    <div id="hints">
+      <span class="hint-keys">ARROWS / WASD TO MOVE &nbsp;•&nbsp; P TO PAUSE &nbsp;•&nbsp; M TO MUTE</span>
+      <span class="hint-touch">SWIPE ON THE MAZE TO MOVE &nbsp;•&nbsp; TAP PAUSE TO BREATHE</span>
+    </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

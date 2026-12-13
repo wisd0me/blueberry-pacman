@@ -516,13 +516,7 @@ export class Game {
       return;
     }
     if (key === 'p') {
-      if (this.state === 'playing') {
-        this.setState('paused');
-        this.audio.stopSiren();
-      } else if (this.state === 'paused') {
-        this.setState('playing');
-        this.startSiren();
-      }
+      this.togglePause();
       return;
     }
     if (key === 'm') {
@@ -533,6 +527,17 @@ export class Game {
       this.requestRestart();
     }
   };
+
+  /** P key, PAUSE button and the background auto-pause all funnel here. */
+  togglePause(): void {
+    if (this.state === 'playing') {
+      this.setState('paused');
+      this.audio.stopSiren();
+    } else if (this.state === 'paused') {
+      this.setState('playing');
+      this.startSiren();
+    }
+  }
 
   toggleMute(): void {
     this.audio.unlock();

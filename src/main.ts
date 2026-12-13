@@ -64,6 +64,12 @@ function main(): void {
   window.addEventListener('keydown', unlock);
 
   muteBtn?.addEventListener('click', () => game.toggleMute());
+  const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement | null;
+  pauseBtn?.addEventListener('click', () => {
+    audio.unlock();
+    game.togglePause();
+    pauseBtn.textContent = game.debugSnapshot().state === 'paused' ? 'RESUME' : 'PAUSE';
+  });
   playAgainBtn?.addEventListener('click', () => {
     audio.unlock();
     game.requestRestart();
