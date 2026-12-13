@@ -11,7 +11,7 @@ import {
   TILE,
   Direction,
 } from './types.ts';
-import { Maze } from './maze.ts';
+import { GHOST_HOUSE, Maze } from './maze.ts';
 import type { GameState } from './types.ts';
 import type { ActiveBonus, BonusName } from './bonus.ts';
 import { elogoDrawSize } from './bonus.ts';
@@ -215,6 +215,20 @@ function buildMazeLayers(maze: Maze, sx: number, sy: number): MazeLayers {
 
 const CONCRETE_TILE = 96;
 
+// ── Wall silhouette ────────────────────────────────────────────
+// Like the original, walls do not hog whole grid cells: each wall edge
+// retreats WALL_INSET px from its walkable neighbour (lanes read wider, slabs
+// narrower) and convex corners round off at WALL_RADIUS. Purely visual —
+// movement/collision keep owning the full grid. Coords are logical px: the
+// layer raster (and every sprite bake) runs under setTransform(sx, sy), so
+// both scale up cleanly with the screen.
+const WALL_INSET = 8;
+/** Ghost-house walls already read thin enough — they keep the snug inset. */
+const WALL_INSET_HOUSE = 4;
+const WALL_RADIUS = 3;
+/** Pac-Man sprite grows a touch with the lanes (visual only). */
+const PAC_GROWTH = 3;
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -272,11 +286,208 @@ function fillWallBodies(
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       if (maze.tileAt(c, r) === Tile.Wall) {
-        ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+        ctx.beginPath();
+        wallTileBody(ctx, maze, c, r);
+        ctx.fill();
       }
     }
   }
   ctx.restore();
+}
+
+/** Inset a wall tile's walkable-facing edges use (house cage stays snug). */
+function wallInset(c: number, r: number): number {
+  return isGhostHouseWall(c, r) ? WALL_INSET_HOUSE : WALL_INSET;
+}
+
+/** Shared inset/rounding geometry for one wall tile. */
+interface WallShape {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  rTL: number;
+  rTR: number;
+  rBR: number;
+  rBL: number;
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+}
+
+function wallShape(maze: Maze, c: number, r: number): WallShape {
+  const inset = isGhostHouseWall(c, r) ? WALL_INSET_HOUSE : WALL_INSET;
+  const x = c * TILE;
+  const y = r * TILE;
+  const up = isWallAt(maze, c, r - 1);
+  const down = isWallAt(maze, c, r + 1);
+  const left = isWallAt(maze, c - 1, r);
+  const right = isWallAt(maze, c + 1, r);
+  const x0 = x + (left ? 0 : inset);
+  const y0 = y + (up ? 0 : inset);
+  const x1 = x + TILE - (right ? 0 : inset);
+  const y1 = y + TILE - (down ? 0 : inset);
+  // A corner rounds only where two walkable sides meet (convex blob corner).
+  const rad = (a: boolean, b: boolean): number =>
+    !a && !b ? Math.min(WALL_RADIUS, (x1 - x0) / 2, (y1 - y0) / 2) : 0;
+  return {
+    x0,
+    y0,
+    x1,
+    y1,
+    rTL: rad(up, left),
+    rTR: rad(up, right),
+    rBR: rad(down, right),
+    rBL: rad(down, left),
+    up,
+    down,
+    left,
+    right,
+  };
+}
+
+/**
+ * Closed concrete body of a wall tile (inset + convex-rounded): adjacent
+ * tiles' bodies meet edge-to-edge so the blob pours as one solid.
+ *
+ * Corner cases per tile corner:
+ * - two walkable sides  → convex round (rXX)
+ * - two wall sides + walkable diagonal → concave step: this tile's square
+ *   corner would otherwise jab through the inset neon of the arms around
+ *   that walkable notch (ugly tab in +-blob centres and L-elbow joints).
+ *   Step it in at the exact right angle the concave neon bridge draws — a
+ *   letter-L joint, matching the two notch-face owners' insets.
+ * - mixed → plain right angle.
+ */
+function wallTileBody(ctx: CanvasRenderingContext2D, maze: Maze, c: number, r: number): void {
+  const { x0, y0, x1, y1, rTL, rTR, rBR, rBL, up, down, left, right } = wallShape(maze, c, r);
+  interface Trim {
+    rx: number;
+    ry: number;
+  }
+  const trim = (cond: boolean, vC: number, vR: number, hC: number, hR: number): Trim | null =>
+    cond ? { rx: wallInset(vC, vR), ry: wallInset(hC, hR) } : null;
+  // vC/vR: wall owning the vertical notch face (up/down neighbour),
+  // hC/hR: wall owning the horizontal one (left/right neighbour).
+  const tl = trim(up && left && !isWallAt(maze, c - 1, r - 1), c, r - 1, c - 1, r);
+  const tr = trim(up && right && !isWallAt(maze, c + 1, r - 1), c, r - 1, c + 1, r);
+  const bl = trim(down && left && !isWallAt(maze, c - 1, r + 1), c, r + 1, c - 1, r);
+  const br = trim(down && right && !isWallAt(maze, c + 1, r + 1), c, r + 1, c + 1, r);
+
+  ctx.moveTo(x0 + (tl ? tl.rx : rTL), y0);
+  ctx.lineTo(x1 - (tr ? tr.rx : rTR), y0);
+  if (tr) {
+    ctx.lineTo(x1 - tr.rx, y0 + tr.ry);
+    ctx.lineTo(x1, y0 + tr.ry);
+  } else ctx.arcTo(x1, y0, x1, y1, rTR);
+  ctx.lineTo(x1, y1 - (br ? br.ry : rBR));
+  if (br) {
+    ctx.lineTo(x1 - br.rx, y1 - br.ry);
+    ctx.lineTo(x1 - br.rx, y1);
+  } else ctx.arcTo(x1, y1, x0, y1, rBR);
+  ctx.lineTo(x0 + (bl ? bl.rx : rBL), y1);
+  if (bl) {
+    ctx.lineTo(x0 + bl.rx, y1 - bl.ry);
+    ctx.lineTo(x0, y1 - bl.ry);
+  } else ctx.arcTo(x0, y1, x0, y0, rBL);
+  ctx.lineTo(x0, y0 + (tl ? tl.ry : rTL));
+  if (tl) {
+    ctx.lineTo(x0 + tl.rx, y0 + tl.ry);
+    ctx.lineTo(x0 + tl.rx, y0);
+  } else ctx.arcTo(x0, y0, x1, y0, rTL);
+  ctx.closePath();
+}
+
+/** Ghost-house ring wall? Derived from GHOST_HOUSE: rows gateRow..insideRow+2
+ * and columns gateCols[0]-3..gateCols[1]+3 cover the painted 12..17 × 10..17
+ * box — everything inside it that is a Wall belongs to the cage itself. */
+function isGhostHouseWall(c: number, r: number): boolean {
+  return (
+    r >= GHOST_HOUSE.gateRow &&
+    r <= GHOST_HOUSE.insideRow + 2 &&
+    c >= GHOST_HOUSE.gateCols[0] - 3 &&
+    c <= GHOST_HOUSE.gateCols[1] + 3
+  );
+}
+
+/**
+ * Exposed neon outline of one wall tile: only edges facing walkable space,
+ * with convex corners rounded. Interior edges contribute nothing so
+ * neighbouring tiles' segments meet seamlessly. Accumulates into the
+ * caller's path (pair with concaveCornerArcs for the inner corners).
+ */
+function wallTileOutline(ctx: CanvasRenderingContext2D, maze: Maze, c: number, r: number): void {
+  const { x0, y0, x1, y1, rTL, rTR, rBR, rBL, up, down, left, right } = wallShape(maze, c, r);
+
+  if (!up) {
+    ctx.moveTo(x0 + rTL, y0);
+    ctx.lineTo(x1 - rTR, y0);
+    if (rTR) ctx.arcTo(x1, y0, x1, y1, rTR);
+  }
+  if (!right) {
+    if (up) ctx.moveTo(x1, y0 + rTR);
+    ctx.lineTo(x1, y1 - rBR);
+    if (rBR) ctx.arcTo(x1, y1, x0, y1, rBR);
+  }
+  if (!down) {
+    if (right) ctx.moveTo(x1 - rBR, y1);
+    ctx.lineTo(x0 + rBL, y1);
+    if (rBL) ctx.arcTo(x0, y1, x0, y0, rBL);
+  }
+  if (!left) {
+    if (down) ctx.moveTo(x0, y1 - rBL);
+    ctx.lineTo(x0, y0 + rTL);
+    if (rTL) ctx.arcTo(x0, y0, x1, y0, rTL);
+  }
+}
+
+/**
+ * Concave (inner) corner bridge for a walkable tile: where two orthogonal
+ * wall faces meet offset from this corner, their inset lines stop short and
+ * leave a blank notch. Bridge each junction as a right-angle step (a
+ * letter-L joint) whose two legs use the face owners' own insets — so house
+ * faces (snug) meet open-wall faces (deep) flush. No diagonal-wall
+ * exemption: whenever U&L (etc.) are walls, the diagonal wall's body corner
+ * is always concave-stepped by wallTileBody, so the neon must bridge here
+ * too (cross-centre and L-elbow joints!). Accumulates into the caller's
+ * path.
+ */
+function concaveCornerArcs(ctx: CanvasRenderingContext2D, maze: Maze, c: number, r: number): void {
+  const x = c * TILE;
+  const y = r * TILE;
+  const up = isWallAt(maze, c, r - 1);
+  const down = isWallAt(maze, c, r + 1);
+  const left = isWallAt(maze, c - 1, r);
+  const right = isWallAt(maze, c + 1, r);
+  if (up && left) {
+    const rx = wallInset(c - 1, r);
+    const ry = wallInset(c, r - 1);
+    ctx.moveTo(x - rx, y);
+    ctx.lineTo(x - rx, y - ry);
+    ctx.lineTo(x, y - ry);
+  }
+  if (up && right) {
+    const rx = wallInset(c + 1, r);
+    const ry = wallInset(c, r - 1);
+    ctx.moveTo(x + TILE, y - ry);
+    ctx.lineTo(x + TILE + rx, y - ry);
+    ctx.lineTo(x + TILE + rx, y);
+  }
+  if (down && left) {
+    const rx = wallInset(c - 1, r);
+    const ry = wallInset(c, r + 1);
+    ctx.moveTo(x - rx, y + TILE);
+    ctx.lineTo(x - rx, y + TILE + ry);
+    ctx.lineTo(x, y + TILE + ry);
+  }
+  if (down && right) {
+    const rx = wallInset(c + 1, r);
+    const ry = wallInset(c, r + 1);
+    ctx.moveTo(x + TILE, y + TILE + ry);
+    ctx.lineTo(x + TILE + rx, y + TILE + ry);
+    ctx.lineTo(x + TILE + rx, y + TILE);
+  }
 }
 
 function strokeMazeWalls(ctx: CanvasRenderingContext2D, maze: Maze, stroke: string, glow: string): void {
@@ -284,35 +495,36 @@ function strokeMazeWalls(ctx: CanvasRenderingContext2D, maze: Maze, stroke: stri
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 2;
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   ctx.shadowColor = glow;
   ctx.shadowBlur = 7;
 
+  // One path, one stroke: per-tile strokes stack their shadowBlur at the
+  // seams (fat blobs on joins, washed-out middles). A single batched stroke
+  // composites the glow once, so the neon reads evenly everywhere.
+  ctx.beginPath();
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const t = maze.tileAt(c, r);
-      if (t === Tile.Gate) {
-        ctx.save();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = '#ff9ecf';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(c * TILE + 1, r * TILE + TILE / 2);
-        ctx.lineTo(c * TILE + TILE - 1, r * TILE + TILE / 2);
-        ctx.stroke();
-        ctx.restore();
-        continue;
-      }
-      if (t !== Tile.Wall) continue;
-      const x = c * TILE;
-      const y = r * TILE;
-      ctx.beginPath();
-      if (!isWallAt(maze, c, r - 1)) { ctx.moveTo(x, y + 1); ctx.lineTo(x + TILE, y + 1); }
-      if (!isWallAt(maze, c, r + 1)) { ctx.moveTo(x, y + TILE - 1); ctx.lineTo(x + TILE, y + TILE - 1); }
-      if (!isWallAt(maze, c - 1, r)) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + TILE); }
-      if (!isWallAt(maze, c + 1, r)) { ctx.moveTo(x + TILE - 1, y); ctx.lineTo(x + TILE - 1, y + TILE); }
-      ctx.stroke();
+      if (t === Tile.Wall) wallTileOutline(ctx, maze, c, r);
+      else if (t !== Tile.Gate) concaveCornerArcs(ctx, maze, c, r);
     }
   }
+  ctx.stroke();
+
+  // Ghost-house gate: the pink door bar, batched separately (own style).
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#ff9ecf';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (maze.tileAt(c, r) !== Tile.Gate) continue;
+      ctx.moveTo(c * TILE + 1, r * TILE + TILE / 2);
+      ctx.lineTo(c * TILE + TILE - 1, r * TILE + TILE / 2);
+    }
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -404,7 +616,9 @@ function drawPellets(ctx: CanvasRenderingContext2D, f: FrameData): void {
 }
 
 function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, deathT: number): void {
-  const r = (TILE / 2 + 1.5) * scale;
+  // Widened lanes read empty with the old hitbox-sized sprite — +1.5px of
+  // pure swagger (collision is grid-based, so physics never notices).
+  const r = (TILE / 2 + PAC_GROWTH) * scale;
   const mouth = (0.06 + pac.mouthAngle) * Math.PI + deathT * Math.PI * 1.9;
   // facing, not dir: dir is 'none' while stopped at a wall, and DIR_ANGLE.none
   // would snap the wedge around to face right.
@@ -545,7 +759,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]): vo
 // Image is built lazily (never at module scope: the headless gates bundle
 // this file) and a procedural blueberry stands in until/unless it does.
 
-const BONUS_ICON = 16; // logical px box for standard fruit
+const BONUS_ICON = 20; // logical px box for standard fruit (roomier lanes allow it)
 /** Rendered size in the footer band (42px tall — fruit finally gets room). */
 const BAND_ICON = 28;
 const BAND_ICON_GAP = 8;
