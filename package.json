@@ -9,10 +9,12 @@
     "check": "tsc --noEmit && node benchmark/validate-motion.mjs && node benchmark/validate-hitstop.mjs && node benchmark/validate-scale.mjs && node benchmark/validate-eatpause.mjs && node benchmark/validate-maze.mjs && node benchmark/validate-siren.mjs && node benchmark/validate-bonus.mjs && node benchmark/validate-classic.mjs && node benchmark/validate-touch.mjs && vite build",
     "preview": "vite preview",
     "android:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "icon": "node scripts/make-icon.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
+    "sharp": "^0.35.6",
     "typescript": "^5.5.4",
     "vite": "^5.4.8"
   },
