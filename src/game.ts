@@ -854,6 +854,18 @@ export class Game {
       roam) *
       (inTunnel ? TUNNEL_SPEED_FACTOR : 1);
 
+    // Eaten eyes already home -> revive. Checked BEFORE stepping as well as
+    // after: a low-framerate frame can carry eyes at 240 px/s clean across
+    // the home cell in one step, and an after-only check would miss it.
+    if (
+      g.mode === 'eaten' &&
+      pixelToCol(g.x) === GHOST_HOUSE.doorCol &&
+      pixelToRow(g.y) === GHOST_HOUSE.insideRow
+    ) {
+      g.mode = 'leaving';
+      return; // 'leaving' owns its own motion; do not also grid-step it
+    }
+
     stepGhost(g, this.maze, dt, g.mode === 'eaten', (col, row) =>
       this.ai.decide(g, this.maze, this.pac, blinky, col, row),
     );

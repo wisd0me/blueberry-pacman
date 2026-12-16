@@ -222,6 +222,45 @@ check('60s soak: ghosts roam, nobody stalls or clips', () => {
   return `eaten=${eaten}, ghost samples=${samples}, stalls=0`;
 });
 
+// 7. Eaten eyes route home: the classic wobble spots (under/around the house,
+// tunnel ends, far corners) must reach the revive tile in a few seconds and
+// re-enter through the GATE — never ghost-walking through the house shell,
+// never orbiting. Greedy step-toward used to trap eyes under the house here.
+check('eaten eyes reach the house through the gate', () => {
+  const maze = new Maze();
+  const H = M.GHOST_HOUSE;
+  const pac = createPacman(1);
+  const EYES_SPEED = 240 * T.SPEED_SCALE;
+  const starts = [
+    [13, 18], [16, 18], [10, 14], [0, 14], [1, 1], [26, 5], [9, 16], [18, 13],
+  ];
+  const outsideHouse = (c, r) =>
+    !(r >= H.insideRow - 2 && r <= H.insideRow + 1 && c >= H.doorCol - 3 && c <= H.doorCol + 3);
+  for (const [sc, sr] of starts) {
+    const ai = new GhostAI();
+    ai.reset(1);
+    const g = createGhost('pinky', 'eaten');
+    g.x = center(sc);
+    g.y = center(sr);
+    g.dir = 'left';
+    let crossedGate = false;
+    let homeFrame = -1;
+    for (let f = 0; f < 60 * 8; f++) {
+      g.speed = EYES_SPEED;
+      stepGhost(g, maze, step, true, (cc, rr) => ai.decide(g, maze, pac, g, cc, rr));
+      const gc = pixelToCol(g.x);
+      const gr = pixelToRow(g.y);
+      if (gr === H.gateRow && maze.tileAt(gc, gr) === GATE) crossedGate = true;
+      if (gc === H.doorCol && gr === H.insideRow) { homeFrame = f; break; }
+    }
+    if (homeFrame < 0) throw new Error(`eyes from (${sc},${sr}) never reached the house in 8s — wobble is back`);
+    if (outsideHouse(sc, sr) && !crossedGate) {
+      throw new Error(`eyes from (${sc},${sr}) reached home without crossing the gate row`);
+    }
+  }
+  return `${starts.length} nasty starts, all home via the gate in <8s`;
+});
+
 /* ------------------------------- cornering ------------------------------- */
 // Row 29 is open cols 1..26; row 28 above it is wall except cols 1, 12, 15, 26.
 // So a rightward trip along row 29 can only turn up at col 12, then col 15.

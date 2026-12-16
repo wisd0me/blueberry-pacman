@@ -1,12 +1,15 @@
 // made by wisd0me 2026
 
 import {
+  COLS,
   Direction,
   DIR_VECTORS,
   Ghost,
   Pacman,
+  ROWS,
   pixelToCol,
   pixelToRow,
+  wrapCol,
 } from './types.ts';
 import { Maze, GHOST_HOUSE } from './maze.ts';
 import { canGo } from './entities.ts';
@@ -47,6 +50,46 @@ export const GHOST_SPEED_BASE = 84;
 export const GHOST_SPEED_MAX = 104;
 /** Elroy 2 ceiling — above Pac-Man's max, so the endgame squeeze is real. */
 export const ELROY_SPEED_MAX = 118;
+
+/* ---------------------------------------------------------------------------
+ * Eyes-home routing. Greedy `stepToward` cannot guide eaten eyes into the
+ * house: the interior is sealed except the two-tile gate on gateRow, so any
+ * approach that strays off the door columns has no locally-shortening move
+ * and the eyes orbit the house forever (the arcade precomputes a route for
+ * exactly this reason). We BFS a static distance-to-home field over the
+ * fixed layout and let the eyes descend it; ties prefer continuing forward.
+ * ------------------------------------------------------------------------- */
+
+/** BFS distance-to-(doorCol, insideRow) with gate passability, per maze. */
+const HOME_FIELD_CACHE = new WeakMap<Maze, Int32Array>();
+
+export function eyesHomeField(maze: Maze): Int32Array {
+  const cached = HOME_FIELD_CACHE.get(maze);
+  if (cached) return cached;
+  const field = new Int32Array(COLS * ROWS).fill(-1);
+  const start = GHOST_HOUSE.insideRow * COLS + GHOST_HOUSE.doorCol;
+  field[start] = 0;
+  const queue: number[] = [start];
+  for (let head = 0; head < queue.length; head++) {
+    const idx = queue[head];
+    const col = idx % COLS;
+    const row = (idx - col) / COLS;
+    for (const d of DIR_ORDER) {
+      const v = DIR_VECTORS[d];
+      const nc = wrapCol(col + v.x);
+      const nr = row + v.y;
+      if (nr < 0 || nr >= ROWS) continue;
+      const nIdx = nr * COLS + nc;
+      if (field[nIdx] !== -1) continue;
+      // Same passability the eyes' movement uses: walls block, gate opens.
+      if (!canGo(maze, col, row, d, true)) continue;
+      field[nIdx] = field[idx] + 1;
+      queue.push(nIdx);
+    }
+  }
+  HOME_FIELD_CACHE.set(maze, field);
+  return field;
+}
 
 /** Cruise Elroy speed bonus for Blinky given dots remaining (0 / +8 / +14). */
 export function elroySpeedBonus(level: number, dotsLeft: number): number {
@@ -154,7 +197,7 @@ export class GhostAI {
     const canGate = ghost.mode === 'eaten';
 
     if (ghost.mode === 'eaten') {
-      return this.stepToward(ghost, maze, col, row, { x: GHOST_HOUSE.doorCol, y: GHOST_HOUSE.insideRow }, true);
+      return this.stepHome(maze, col, row);
     }
 
     if (ghost.reversePending) {
@@ -173,6 +216,31 @@ export class GhostAI {
     }
 
     return this.stepToward(ghost, maze, col, row, this.targetTile(ghost, pac, blinky), false);
+  }
+
+  /**
+   * Eaten-eyes direction: follow the BFS home field down to the house.
+   * Distance strictly decreases (BFS property) except when the only way out
+   * of a wrong turn is backtracking, which the no-reverse rule would turn
+   * into a wobble — so here reversing is legal whenever it shortens home.
+   */
+  private stepHome(maze: Maze, col: number, row: number): Direction {
+    const field = eyesHomeField(maze);
+    let best: Direction = 'none';
+    // Staying put is never better than moving: only strictly-shorter steps.
+    let bestDist = field[row * COLS + col];
+    for (const d of DIR_ORDER) {
+      if (!canGo(maze, col, row, d, true)) continue;
+      const v = DIR_VECTORS[d];
+      const nc = wrapCol(col + v.x);
+      const nr = row + v.y;
+      if (nr < 0 || nr >= ROWS) continue;
+      const dist = field[nr * COLS + nc];
+      if (dist === -1 || dist >= bestDist) continue;
+      best = d;
+      bestDist = dist;
+    }
+    return best;
   }
 
   private stepToward(
