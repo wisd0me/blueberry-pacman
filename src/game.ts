@@ -226,6 +226,11 @@ export class Game {
   private totalPellets = 1;
   private dotsEaten = 0;
   /**
+   * Pellet tiles eaten since the last render — drained into the renderer's
+   * static dot layer (destination-out holes) by render() each frame.
+   */
+  private pelletEats: { col: number; row: number }[] = [];
+  /**
    * A live collectible at BONUS_TILE (classic spawns twice per level at
    * 29%/70% of the dots). Null = nothing on the board.
    */
@@ -753,6 +758,7 @@ export class Game {
     const row = pixelToRow(this.pac.y);
     const eaten = this.maze.eatPellet(col, row);
     if (!eaten) return;
+    this.pelletEats.push({ col, row });
 
     // Classic arcade micro-pause: Pac-Man hitches on the bite (max, so an
     // energizer already in flight is never shortened by a plain dot).
@@ -959,6 +965,7 @@ export class Game {
       particles: this.particles,
       popups: this.popups,
       bonus: this.bonus,
+      pelletEats: this.pelletEats,
       hud: {
         score: this.score,
         highScore: this.highScore,
@@ -978,6 +985,8 @@ export class Game {
           ? { name: this.cutsceneName, t: this.cutsceneTimer }
           : null,
     });
+    // drawFrame consumed the eats synchronously — next frame starts fresh.
+    this.pelletEats.length = 0;
   }
 
   /**

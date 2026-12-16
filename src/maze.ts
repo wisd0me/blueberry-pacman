@@ -51,6 +51,11 @@ export class Maze {
   /** Mutable copy of the layout: pellets are removed as they are eaten. */
   grid: string[][];
   remaining: number = 0;
+  /**
+   * Bumped on every reset() — render-side layer caches key on (instance,
+   * revision) so a reset board is re-rasterised without any per-frame diffing.
+   */
+  revision = 0;
 
   constructor() {
     this.grid = MAZE_LAYOUT.map((row) => row.split(''));
@@ -93,6 +98,7 @@ export class Maze {
   reset(): void {
     this.grid = MAZE_LAYOUT.map((row) => row.split(''));
     this.recount();
+    this.revision++;
   }
 }
 

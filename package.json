@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && node benchmark/validate-motion.mjs && node benchmark/validate-hitstop.mjs && node benchmark/validate-scale.mjs && node benchmark/validate-eatpause.mjs && node benchmark/validate-maze.mjs && node benchmark/validate-siren.mjs && node benchmark/validate-bonus.mjs && node benchmark/validate-classic.mjs && node benchmark/validate-touch.mjs && vite build",
+    "check": "tsc --noEmit && node benchmark/validate-motion.mjs && node benchmark/validate-hitstop.mjs && node benchmark/validate-scale.mjs && node benchmark/validate-eatpause.mjs && node benchmark/validate-maze.mjs && node benchmark/validate-siren.mjs && node benchmark/validate-bonus.mjs && node benchmark/validate-classic.mjs && node benchmark/validate-touch.mjs && node benchmark/validate-renderperf.mjs && vite build",
     "preview": "vite preview",
     "android:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",

@@ -65,6 +65,12 @@ export interface FrameData {
   bonus: ActiveBonus | null;
   /** Intermission presentation (see game.ts cutscenes); null outside them. */
   cutscene: { name: 'faceoff' | 'galagon' | 'chaser'; t: number } | null;
+  /**
+   * Tile positions of pellets eaten since the previous render — the static
+   * dot layer punches destination-out holes at these instead of redrawing
+   * the whole field (see drawPellets). Consumed synchronously by drawFrame.
+   */
+  pelletEats: readonly { col: number; row: number }[];
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, f: FrameData): void {
@@ -609,42 +615,163 @@ function drawBerry(
   ctx.fill();
 }
 
+// ── Static dot layer ─────────────────────────────────────────
+// Regular berries only ever change by disappearing one at a time: rasterise
+// the whole field once per (maze revision, device scale), punch a hole per
+// eat event, and blit the layer — 1 drawImage per frame instead of ~240.
+const PELLET_ERASE_PAD = 1; // a hair past the 8px berry so AA rims never linger
+const SUPER_PULSE_BASE = 5; // the old literal 5 + sin(...)*1.4 pulse
+const SUPER_PULSE_AMP = 1.4;
+
+let pelletLayer: HTMLCanvasElement | null = null;
+let pelletLayerCtx: CanvasRenderingContext2D | null = null;
+let pelletLayerMaze: Maze | null = null;
+let pelletLayerRev = -1;
+let pelletLayerSx = 0;
+let pelletLayerSy = 0;
+let pelletSuperSpots: { col: number; row: number }[] = [];
+const pelletLayerStats = { builds: 0, erases: 0 };
+
 function drawPellets(ctx: CanvasRenderingContext2D, f: FrameData): void {
   const maze = f.maze;
   const t = ctx.getTransform();
   ensureBerrySprites(t.a, t.d);
-  const berry = berrySprite!;
   const superB = superSprite!;
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const t2 = maze.tileAt(c, r);
-      const cx = c * TILE + TILE / 2;
-      const cy = r * TILE + TILE / 2;
-      if (t2 === Tile.Blueberry) {
-        ctx.drawImage(berry, cx - BERRY_SPRITE / 2, cy - BERRY_SPRITE / 2, BERRY_SPRITE, BERRY_SPRITE);
-      } else if (t2 === Tile.SuperBlueberry) {
-        // Pulse by scaling the baked max-size sprite (the glow scales with it,
-        // which reads as the halo breathing).
-        const pulse = 5 + Math.sin(f.time * 6 + c + r) * 1.4;
-        const side = SUPER_SPRITE * (pulse / SUPER_MAX_R);
-        ctx.drawImage(superB, cx - side / 2, cy - side / 2, side, side);
+
+  if (
+    !pelletLayer ||
+    !pelletLayerCtx ||
+    pelletLayerMaze !== maze ||
+    pelletLayerRev !== maze.revision ||
+    pelletLayerSx !== t.a ||
+    pelletLayerSy !== t.d
+  ) {
+    pelletLayer = document.createElement('canvas');
+    pelletLayer.width = Math.max(1, Math.ceil(W * t.a));
+    pelletLayer.height = Math.max(1, Math.ceil(ROWS * TILE * t.d));
+    pelletLayerCtx = pelletLayer.getContext('2d');
+    if (!pelletLayerCtx) throw new Error('2D canvas context unavailable');
+    pelletLayerMaze = maze;
+    pelletLayerRev = maze.revision;
+    pelletLayerSx = t.a;
+    pelletLayerSy = t.d;
+    pelletLayerStats.builds++;
+    const l = pelletLayerCtx;
+    l.setTransform(t.a, 0, 0, t.d, 0, 0);
+    pelletSuperSpots = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t2 = maze.tileAt(c, r);
+        if (t2 === Tile.Blueberry) {
+          l.drawImage(
+            berrySprite!,
+            c * TILE + TILE / 2 - BERRY_SPRITE / 2,
+            r * TILE + TILE / 2 - BERRY_SPRITE / 2,
+            BERRY_SPRITE,
+            BERRY_SPRITE,
+          );
+        } else if (t2 === Tile.SuperBlueberry) {
+          // Energizers stay live blits: their pulse scales per frame, and at
+          // most a handful exist anyway.
+          pelletSuperSpots.push({ col: c, row: r });
+        }
       }
     }
   }
+
+  // Vanished dots since the last frame: destination-out arcs on the layer.
+  // Supers arrive here too — erasing their (transparent) slot is a no-op.
+  if (f.pelletEats.length > 0) {
+    const l = pelletLayerCtx;
+    l.setTransform(pelletLayerSx, 0, 0, pelletLayerSy, 0, 0);
+    l.globalCompositeOperation = 'destination-out';
+    for (const e of f.pelletEats) {
+      l.beginPath();
+      l.arc(
+        e.col * TILE + TILE / 2,
+        e.row * TILE + TILE / 2,
+        BERRY_SPRITE / 2 + PELLET_ERASE_PAD,
+        0,
+        Math.PI * 2,
+      );
+      l.fill();
+      pelletLayerStats.erases++;
+    }
+    l.globalCompositeOperation = 'source-over';
+  }
+
+  ctx.drawImage(pelletLayer, 0, 0, W, ROWS * TILE);
+
+  for (const s of pelletSuperSpots) {
+    if (maze.tileAt(s.col, s.row) !== Tile.SuperBlueberry) continue; // eaten
+    // Pulse by scaling the baked max-size sprite (the glow scales with it,
+    // which reads as the halo breathing).
+    const pulse = SUPER_PULSE_BASE + Math.sin(f.time * 6 + s.col + s.row) * SUPER_PULSE_AMP;
+    const side = SUPER_SPRITE * (pulse / SUPER_MAX_R);
+    const cx = s.col * TILE + TILE / 2;
+    const cy = s.row * TILE + TILE / 2;
+    ctx.drawImage(superB, cx - side / 2, cy - side / 2, side, side);
+  }
 }
 
-function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, deathT: number): void {
-  // Widened lanes read empty with the old hitbox-sized sprite — +1.5px of
-  // pure swagger (collision is grid-based, so physics never notices).
-  const r = (TILE / 2 + PAC_GROWTH) * scale;
-  const mouth = (0.06 + pac.mouthAngle) * Math.PI + deathT * Math.PI * 1.9;
-  // facing, not dir: dir is 'none' while stopped at a wall, and DIR_ANGLE.none
-  // would snap the wedge around to face right.
-  const rot = DIR_ANGLE[pac.facing ?? pac.dir];
+// ── Pre-baked Pac-Man sprites ──────────────────────────────────────
+// A fresh radial gradient + shadowBlur pass per frame was top of the budget
+// on weak integrated GPUs. Bucket the mouth swing and facing, bake the wedge
+// once per bucket (gradient + glow + gloss baked in), blit per frame.
+const PAC_MOUTH_BUCKETS = 12;
+const PAC_MOUTH_MAX = 0.32; // swing ceiling in stepPacman (entities.ts)
+const PAC_GLOW_PAD = 16; // shadowBlur 10 plus blur falloff margin
 
-  ctx.save();
-  ctx.translate(pac.x, pac.y);
-  ctx.rotate(rot);
+interface PacSpriteSet {
+  sx: number;
+  sy: number;
+  scale: number;
+  sprites: Map<string, HTMLCanvasElement>;
+}
+let pacSet: PacSpriteSet | null = null;
+const pacSpriteStats = { bakes: 0 };
+
+function pacSpriteSide(scale: number): number {
+  return 2 * ((TILE / 2 + PAC_GROWTH) * scale + PAC_GLOW_PAD);
+}
+
+function pacSpriteFor(
+  scale: number,
+  sx: number,
+  sy: number,
+  facing: Direction,
+  mouthAngle: number,
+): HTMLCanvasElement {
+  if (!pacSet || pacSet.sx !== sx || pacSet.sy !== sy || pacSet.scale !== scale) {
+    pacSet = { sx, sy, scale, sprites: new Map() };
+  }
+  const bucket = Math.min(
+    PAC_MOUTH_BUCKETS - 1,
+    Math.max(0, Math.floor((mouthAngle / PAC_MOUTH_MAX) * PAC_MOUTH_BUCKETS)),
+  );
+  const key = `${facing}|${bucket}`;
+  let sp = pacSet.sprites.get(key);
+  if (!sp) {
+    const side = pacSpriteSide(scale);
+    sp = document.createElement('canvas');
+    sp.width = Math.max(1, Math.ceil(side * sx));
+    sp.height = Math.max(1, Math.ceil(side * sy));
+    const pctx = sp.getContext('2d');
+    if (!pctx) throw new Error('2D canvas context unavailable');
+    pctx.setTransform(sx, 0, 0, sy, 0, 0);
+    pctx.translate(side / 2, side / 2);
+    pctx.rotate(DIR_ANGLE[facing]);
+    // Bucket midpoint keeps the average mouth open even at bucket edges.
+    const mouth = (0.06 + ((bucket + 0.5) / PAC_MOUTH_BUCKETS) * PAC_MOUTH_MAX) * Math.PI;
+    drawPacmanWedge(pctx, (TILE / 2 + PAC_GROWTH) * scale, mouth);
+    pacSet.sprites.set(key, sp);
+    pacSpriteStats.bakes++;
+  }
+  return sp;
+}
+
+/** The gradient wedge + gloss, shared by the baked sprites and the death anim. */
+function drawPacmanWedge(ctx: CanvasRenderingContext2D, r: number, mouth: number): void {
   const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
   grad.addColorStop(0, '#c3ccff');
   grad.addColorStop(0.5, '#7f8cff');
@@ -657,12 +784,42 @@ function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, d
   ctx.arc(0, 0, r, mouth / 2, Math.PI * 2 - mouth / 2);
   ctx.closePath();
   ctx.fill();
-  // Glossy shine
   ctx.shadowBlur = 0;
+  // Glossy shine
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.beginPath();
   ctx.ellipse(-r * 0.25, -r * 0.45, r * 0.3, r * 0.16, -0.6, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function drawPacman(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, deathT: number): void {
+  // The death spin morphs the mouth continuously — one short live render per
+  // life is cheaper than buckets that would only ever be used by dying.
+  if (deathT > 0) {
+    drawPacmanLive(ctx, pac, scale, deathT);
+    return;
+  }
+  // Widened lanes read empty with the old hitbox-sized sprite — +1.5px of
+  // pure swagger (collision is grid-based, so physics never notices); the
+  // radius contract lives in pacSpriteSide.
+  // facing, not dir: dir is 'none' while stopped at a wall, and DIR_ANGLE.none
+  // would snap the wedge around to face right.
+  const facing = pac.facing ?? pac.dir;
+  const t = ctx.getTransform();
+  const sp = pacSpriteFor(scale, t.a, t.d, facing, pac.mouthAngle);
+  const side = pacSpriteSide(scale);
+  ctx.drawImage(sp, pac.x - side / 2, pac.y - side / 2, side, side);
+}
+
+/** Uncached path, only for the death animation's continuously morphing mouth. */
+function drawPacmanLive(ctx: CanvasRenderingContext2D, pac: Pacman, scale: number, deathT: number): void {
+  const r = (TILE / 2 + PAC_GROWTH) * scale;
+  const mouth = (0.06 + pac.mouthAngle) * Math.PI + deathT * Math.PI * 1.9;
+  const rot = DIR_ANGLE[pac.facing ?? pac.dir];
+  ctx.save();
+  ctx.translate(pac.x, pac.y);
+  ctx.rotate(rot);
+  drawPacmanWedge(ctx, r, mouth);
   ctx.restore();
 }
 
@@ -672,6 +829,97 @@ function drawPacmanDeath(ctx: CanvasRenderingContext2D, pac: Pacman, p: number):
   ctx.globalAlpha = Math.max(0, 1 - p * p);
   drawPacman(ctx, { ...pac, mouthAngle: 0.25, dir: pac.dir }, scale, p);
   ctx.restore();
+}
+
+// ── Pre-baked ghost bodies ───────────────────────────────────────────
+// 4 ghosts × dome+skirt+shadowBlur every frame dominated the old-PC profile.
+// Bake each (personality, skin, wiggle bucket) body once with the glow baked
+// in, blit per frame; eyes and the frightened face stay live on top (small,
+// blur-free) because they track direction/flash cheaply.
+const GHOST_WIG_BUCKETS = 8; // 1.2px skirt sway quantised into 8 phases
+const GHOST_GLOW_PAD = 14; // shadowBlur 8 plus blur falloff margin
+const FRIGHT_BODY = '#3b4cc9';
+const FRIGHT_BODY_FLASH = '#f4f4ff';
+
+type GhostSkin = 'normal' | 'fright' | 'frightFlash';
+
+let ghostSet: { sx: number; sy: number; sprites: Map<string, HTMLCanvasElement> } | null = null;
+const ghostSpriteStats = { bakes: 0 };
+
+function ghostBodySide(): number {
+  return 2 * (TILE / 2 + 1 + GHOST_GLOW_PAD);
+}
+
+function ghostBodySprite(
+  name: GhostName,
+  skin: GhostSkin,
+  wigglePhase: number,
+  sx: number,
+  sy: number,
+): HTMLCanvasElement {
+  if (!ghostSet || ghostSet.sx !== sx || ghostSet.sy !== sy) {
+    ghostSet = { sx, sy, sprites: new Map() };
+  }
+  const twoPi = Math.PI * 2;
+  const bucket =
+    Math.floor((((wigglePhase % twoPi) + twoPi) % twoPi) / twoPi * GHOST_WIG_BUCKETS) %
+    GHOST_WIG_BUCKETS;
+  const key = `${name}|${skin}|${bucket}`;
+  let sp = ghostSet.sprites.get(key);
+  if (!sp) {
+    const side = ghostBodySide();
+    const r = TILE / 2 + 1;
+    sp = document.createElement('canvas');
+    sp.width = Math.max(1, Math.ceil(side * sx));
+    sp.height = Math.max(1, Math.ceil(side * sy));
+    const bctx = sp.getContext('2d');
+    if (!bctx) throw new Error('2D canvas context unavailable');
+    bctx.setTransform(sx, 0, 0, sy, 0, 0);
+    bctx.translate(side / 2, side / 2);
+    // Bucket midpoint keeps every phase equally swayed at the edges too.
+    const wig = Math.sin(((bucket + 0.5) / GHOST_WIG_BUCKETS) * twoPi) * 1.2;
+    const color =
+      skin === 'normal' ? GHOST_COLORS[name] : skin === 'fright' ? FRIGHT_BODY : FRIGHT_BODY_FLASH;
+    bctx.fillStyle = color;
+    bctx.shadowColor = color;
+    bctx.shadowBlur = 8;
+    // Body: dome + wavy skirt, centred on the sprite (same path as before).
+    bctx.beginPath();
+    bctx.arc(0, -1, r, Math.PI, 0);
+    bctx.lineTo(r, r - 2);
+    const humps = 3;
+    const seg = (r * 2) / humps;
+    for (let i = 0; i < humps; i++) {
+      const bx = r - i * seg;
+      const ex = bx - seg;
+      const dir = i % 2 === 0 ? 1 : -1;
+      bctx.quadraticCurveTo((bx + ex) / 2, r - 2 + dir * (2.4 + wig), ex, r - 2);
+    }
+    bctx.closePath();
+    bctx.fill();
+    ghostSet.sprites.set(key, sp);
+    ghostSpriteStats.bakes++;
+  }
+  return sp;
+}
+
+/**
+ * Cache-activity counters — benchmark/validate-renderperf.mjs asserts the
+ * per-frame cost amortises to plain blits: bakes/builds stay bounded and
+ * erases mirror dot-eat events 1:1.
+ */
+export function rendererCacheStats(): {
+  pelletBuilds: number;
+  pelletErases: number;
+  pacBakes: number;
+  ghostBakes: number;
+} {
+  return {
+    pelletBuilds: pelletLayerStats.builds,
+    pelletErases: pelletLayerStats.erases,
+    pacBakes: pacSpriteStats.bakes,
+    ghostBakes: ghostSpriteStats.bakes,
+  };
 }
 
 function drawGhost(
@@ -686,32 +934,19 @@ function drawGhost(
   const eaten = g.mode === 'eaten';
   const inHouse = g.mode === 'house';
 
-  let bodyColor = GHOST_COLORS[g.name];
-  if (frightActive && !inHouse) {
-    bodyColor = frightFlashing && Math.floor(g.wigglePhase * 3) % 2 === 0 ? '#f4f4ff' : '#3b4cc9';
-  }
-
   ctx.save();
   if (!eaten) {
-    // Body: dome + wavy skirt
-    ctx.fillStyle = bodyColor;
-    ctx.shadowColor = bodyColor;
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.arc(x, y - 1, r, Math.PI, 0);
-    ctx.lineTo(x + r, y + r - 2);
-    const wig = Math.sin(g.wigglePhase) * 1.2;
-    const humps = 3;
-    const seg = (r * 2) / humps;
-    for (let i = 0; i < humps; i++) {
-      const sx = x + r - i * seg;
-      const ex = sx - seg;
-      const dir = i % 2 === 0 ? 1 : -1;
-      ctx.quadraticCurveTo((sx + ex) / 2, y + r - 2 + dir * (2.4 + wig), ex, y + r - 2);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.shadowBlur = 0;
+    // Body: pre-baked dome + skirt with glow (see ghostBodySprite above).
+    const skin: GhostSkin =
+      !frightActive || inHouse
+        ? 'normal'
+        : frightFlashing && Math.floor(g.wigglePhase * 3) % 2 === 0
+          ? 'frightFlash'
+          : 'fright';
+    const t = ctx.getTransform();
+    const body = ghostBodySprite(g.name, skin, g.wigglePhase, t.a, t.d);
+    const side = ghostBodySide();
+    ctx.drawImage(body, x - side / 2, y - side / 2, side, side);
 
     if (frightActive && !inHouse) {
       // Frightened face: dot eyes + zigzag mouth
