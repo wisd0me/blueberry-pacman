@@ -194,15 +194,35 @@ check('sprite bakes stay inside the bucket space', () => {
   return `pac=${pacBakes}≤${PAC_BAKE_CEILING} ghost=${ghostBakes}≤${GHOST_BAKE_CEILING}`;
 });
 
+// 2b. HUD chrome rebakes only when its text actually changes: once per
+// score bump at most, never per frame.
+check('HUD layer rebakes on score change, never per frame', () => {
+  const hudBakes = stats1.hudBakes - stats0.hudBakes;
+  const bandBakes = stats1.bandBakes - stats0.bandBakes;
+  assert(hudBakes >= 1, `score changed ${dots1 - dots0}× but HUD never rebaked`);
+  assert(
+    hudBakes <= dots1 - dots0 + 2,
+    `HUD rebaked ${hudBakes}× over ${dots1 - dots0} score changes (600 frames)`,
+  );
+  assert(bandBakes === 0, `band rebaked ${bandBakes}× with lives/history unchanged`);
+  return `hud=${hudBakes} for ${dots1 - dots0} score changes, band=0`;
+});
+
 // 3. Window B: warm-up plateau — identical animation yields zero new bakes.
 frame(600);
 const stats2 = R.rendererCacheStats();
 check('bakes plateau after warm-up (zero new bakes in window B)', () => {
   const pacBakes = stats2.pacBakes - stats1.pacBakes;
   const ghostBakes = stats2.ghostBakes - stats1.ghostBakes;
+  const hudBakes = stats2.hudBakes - stats1.hudBakes;
+  const bandBakes = stats2.bandBakes - stats1.bandBakes;
+  const overlayBakes = stats2.overlayBakes - stats1.overlayBakes;
   assert(pacBakes === 0, `${pacBakes} new pac bakes after warm-up`);
   assert(ghostBakes === 0, `${ghostBakes} new ghost bakes after warm-up`);
-  return '0 + 0';
+  assert(hudBakes === 0, `${hudBakes} new HUD bakes with a static score`);
+  assert(bandBakes === 0, `${bandBakes} new band bakes with static chrome`);
+  assert(overlayBakes === 0, `${overlayBakes} new overlay bakes while playing`);
+  return '0 × 5';
 });
 
 // 4. Forcing a maze reset mid-run invalidates exactly one layer build.

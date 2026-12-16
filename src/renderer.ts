@@ -913,12 +913,18 @@ export function rendererCacheStats(): {
   pelletErases: number;
   pacBakes: number;
   ghostBakes: number;
+  hudBakes: number;
+  bandBakes: number;
+  overlayBakes: number;
 } {
   return {
     pelletBuilds: pelletLayerStats.builds,
     pelletErases: pelletLayerStats.erases,
     pacBakes: pacSpriteStats.bakes,
     ghostBakes: ghostSpriteStats.bakes,
+    hudBakes: chromeBakeStats.hud,
+    bandBakes: chromeBakeStats.band,
+    overlayBakes: chromeBakeStats.overlay,
   };
 }
 
@@ -1242,9 +1248,41 @@ function drawBonusArt(
 /**
  * Bottom chrome, arcade layout: Pac-Man lives rear-left (little pac icons),
  * one icon per distinct bonus level played rear-right.
+ * Baked per (scale, lives, bonus history) like the HUD — blits per frame.
  */
+let hudLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
+let bandLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
+let overlayLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
+const chromeBakeStats = { hud: 0, band: 0, overlay: 0 };
+
 function drawBonusBand(ctx: CanvasRenderingContext2D, f: FrameData): void {
   const top = HUD_H + ROWS * TILE;
+  const t = ctx.getTransform();
+  ensureBonusSprites(t.a, t.d);
+  const key = `${t.a}x${t.d}|${f.hud.lives}|${f.hud.bonusHistory.join(',')}`;
+  if (!bandLayer || bandLayer.key !== key) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(W * t.a));
+    canvas.height = Math.max(1, Math.ceil(BAND_H * t.d));
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('2D canvas context unavailable');
+    g.setTransform(t.a, 0, 0, t.d, 0, 0);
+    bakeBonusBand(g, t.a, t.d, f.hud.lives, f.hud.bonusHistory);
+    bandLayer = { canvas, key };
+    chromeBakeStats.band++;
+  }
+  ctx.drawImage(bandLayer.canvas, 0, top, W, BAND_H);
+}
+
+function bakeBonusBand(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  lives: number,
+  bonusHistory: readonly string[],
+): void {
+  // Layer-local: the canvas only spans the band, origin is the band's top edge.
+  const top = 0;
   ctx.save();
   ctx.fillStyle = 'rgba(9,7,26,0.9)';
   ctx.fillRect(0, top, W, BAND_H);
@@ -1254,12 +1292,10 @@ function drawBonusBand(ctx: CanvasRenderingContext2D, f: FrameData): void {
   ctx.moveTo(0, top + 0.5);
   ctx.lineTo(W, top + 0.5);
   ctx.stroke();
-  const t = ctx.getTransform();
-  ensureBonusSprites(t.a, t.d);
   const cy = top + BAND_H / 2;
   // Lives, rear-left — the arcade's corner.
   ctx.fillStyle = '#7f8cff';
-  for (let i = 0; i < f.hud.lives; i++) {
+  for (let i = 0; i < lives; i++) {
     const lx = 16 + 7 + i * 22;
     ctx.beginPath();
     ctx.moveTo(lx, cy);
@@ -1268,9 +1304,9 @@ function drawBonusBand(ctx: CanvasRenderingContext2D, f: FrameData): void {
     ctx.fill();
   }
   // Bonus history, rear-right: right-aligned block, oldest→newest left→right.
-  const n = f.hud.bonusHistory.length;
-  f.hud.bonusHistory.forEach((name, i) => {
-    const sp = getBonusSprite(name, BAND_ICON, t.a, t.d);
+  const n = bonusHistory.length;
+  bonusHistory.forEach((name, i) => {
+    const sp = getBonusSprite(name as BonusName, BAND_ICON, sx, sy);
     const x = W - 14 - BAND_ICON / 2 - (n - 1 - i) * (BAND_ICON + BAND_ICON_GAP);
     ctx.drawImage(sp.canvas, x - sp.w / 2, cy - sp.h / 2, sp.w, sp.h);
   });
@@ -1373,6 +1409,26 @@ function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
 }
 
 function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
+  // Text rasterisation is the expensive part (font reshaping + measureText);
+  // the HUD only changes when a number changes, so bake per (scale, numbers)
+  // and blit. Keys are short strings compared once per frame.
+  const t = ctx.getTransform();
+  const key = `${t.a}x${t.d}|${hud.highScore}|${hud.score}|${hud.level}`;
+  if (!hudLayer || hudLayer.key !== key) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(W * t.a));
+    canvas.height = Math.max(1, Math.ceil(HUD_H * t.d));
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('2D canvas context unavailable');
+    g.setTransform(t.a, 0, 0, t.d, 0, 0);
+    bakeHud(g, hud);
+    hudLayer = { canvas, key };
+    chromeBakeStats.hud++;
+  }
+  ctx.drawImage(hudLayer.canvas, 0, 0, W, HUD_H);
+}
+
+function bakeHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.save();
   ctx.font = `bold 12px ${UI_FONT}`;
   ctx.textBaseline = 'middle';
@@ -1420,10 +1476,29 @@ function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState, startHint:
     case 'glitch': text = '???'; sub = 'PRESS ENTER OR CLICK PLAY AGAIN'; break;
     default: return;
   }
+  // Only a handful of distinct overlay strings exist (× the hint blink), and
+  // the screen they sit on is static — bake each variant once, glow included.
+  const t = ctx.getTransform();
+  const key = `${t.a}x${t.d}|${text}|${sub}`;
+  if (!overlayLayer || overlayLayer.key !== key) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(W * t.a));
+    canvas.height = Math.max(1, Math.ceil(ROWS * TILE * t.d));
+    const g = canvas.getContext('2d');
+    if (!g) throw new Error('2D canvas context unavailable');
+    g.setTransform(t.a, 0, 0, t.d, 0, 0);
+    bakeOverlay(g, text, sub);
+    overlayLayer = { canvas, key };
+    chromeBakeStats.overlay++;
+  }
+  ctx.drawImage(overlayLayer.canvas, 0, HUD_H, W, ROWS * TILE);
+}
+
+function bakeOverlay(ctx: CanvasRenderingContext2D, text: string, sub: string): void {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const cy = HUD_H + (ROWS * TILE) / 2;
+  const cy = (ROWS * TILE) / 2;
   ctx.shadowColor = '#8f6bff';
   ctx.shadowBlur = 18;
   ctx.fillStyle = '#f0ecff';
