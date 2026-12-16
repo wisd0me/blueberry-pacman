@@ -1,5 +1,6 @@
 import {
   COLS,
+  ROWS,
   Direction,
   GameState,
   Ghost,
@@ -185,6 +186,10 @@ const READY_DURATION = 2;
 /** READY left after the starting gesture — a blink, not a countdown. */
 const GESTURE_READY_TAIL = 0.25;
 const LEVEL_COMPLETE_DURATION = 2.2;
+// 1980 dron-radar: the siren wails higher as the nearest roaming ghost
+// closes in (pitch = threat proximity), idle hum when the board is clear.
+const SIREN_BASE_INTENSITY = 0.25;
+const SIREN_MAX_DIST = Math.hypot(COLS * TILE, ROWS * TILE); // radar range = board diagonal
 
 const HOUSE_RELEASE: Record<GhostName, number> = {
   blinky: 0,
@@ -558,8 +563,15 @@ export class Game {
   }
 
   private sirenIntensity(): number {
-    const eatenRatio = 1 - this.maze.remaining / this.totalPellets;
-    return Math.min(1, 0.25 + eatenRatio * 0.75);
+    let nearest = Infinity;
+    for (const g of this.ghosts) {
+      if (g.mode === 'eaten') continue; // eyes-in-transit are no threat
+      const d = Math.hypot(g.x - this.pac.x, g.y - this.pac.y);
+      if (d < nearest) nearest = d;
+    }
+    if (nearest === Infinity) return SIREN_BASE_INTENSITY;
+    const closeness = 1 - Math.min(1, nearest / SIREN_MAX_DIST);
+    return SIREN_BASE_INTENSITY + closeness * (1 - SIREN_BASE_INTENSITY);
   }
 
   frame(dt: number): void {
