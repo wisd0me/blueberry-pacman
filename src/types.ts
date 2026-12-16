@@ -1,3 +1,5 @@
+// made by wisd0me 2026
+
 import type { BonusName } from './bonus.ts'; // type-only: bonus.ts imports TILE from here
 
 export const TILE = 18;

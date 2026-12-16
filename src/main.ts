@@ -1,3 +1,5 @@
+// made by wisd0me 2026
+
 import { AudioEngine } from './audio.ts';
 import { Game } from './game.ts';
 import { fitCanvas } from './scale.ts';

@@ -1,3 +1,5 @@
+// made by wisd0me 2026
+
 /**
  * Mute survives reloads: "I don't want sound" is a player preference, not a
  * per-session accident. The autoplay policy still gates the AudioContext

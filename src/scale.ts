@@ -1,3 +1,5 @@
+// made by wisd0me 2026
+
 import { COLS, DEFAULT_DISPLAY_SCALE, ROWS, TILE } from './types.ts';
 import { HUD_H, BAND_H } from './renderer.ts';
 

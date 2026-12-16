@@ -1,3 +1,5 @@
+// made by wisd0me 2026
+
 import type { Direction } from './types.ts';
 
 /**

@@ -1,3 +1,5 @@
+// made by wisd0me 2026
+
 /**
  * Pure data for the classic bonus-item progression: level→item table,
  * dot-threshold spawn counts, spawn tile, elogo geometry, 1UP threshold.
