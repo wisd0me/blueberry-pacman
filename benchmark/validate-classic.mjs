@@ -32,7 +32,7 @@ async function loadModules() {
   fs.writeFileSync(
     entry,
     [
-      `export { Game, TUNNEL_SPEED_FACTOR, cutsceneForLevel } from ${JSON.stringify(src('game.ts'))};`,
+      `export { Game, TUNNEL_SPEED_FACTOR, TUNNEL_PENAL_COLS, FRIGHT_SPEED, GHOST_TUNNEL_SPEED, SPEED_REFERENCE, HIT_RADIUS, HOUSE_STALL_DURATION, cutsceneForLevel } from ${JSON.stringify(src('game.ts'))};`,
       `export { TUNNEL_ROW } from ${JSON.stringify(src('maze.ts'))};`,
       `export { AudioEngine } from ${JSON.stringify(src('audio.ts'))};`,
       `export * as T from ${JSON.stringify(src('types.ts'))};`,
@@ -110,7 +110,7 @@ async function checkAsync(name, fn) {
 
 /* --------------------------------- run ----------------------------------- */
 
-const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_PENAL_COLS, TUNNEL_ROW, cutsceneForLevel } = await loadModules();
+const { Game, AudioEngine, T, G, TUNNEL_SPEED_FACTOR, TUNNEL_PENAL_COLS, TUNNEL_ROW, FRIGHT_SPEED, GHOST_TUNNEL_SPEED, SPEED_REFERENCE, HIT_RADIUS, HOUSE_STALL_DURATION, cutsceneForLevel } = await loadModules();
 const TILE = T.TILE;
 
 globalThis.window = globalThis.window ?? {
@@ -237,7 +237,7 @@ await checkAsync('fright-end: no bounce while the clock is live, house ghosts ex
 // Rung: tunnel crawl. Roaming ghosts must slow to a crawl on the tunnel row
 // (the classic catch-up lane); returning eyes keep their full house speed.
 check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
-  assert(TUNNEL_SPEED_FACTOR > 0.3 && TUNNEL_SPEED_FACTOR < 0.7, `TUNNEL_SPEED_FACTOR=${TUNNEL_SPEED_FACTOR}, expected ~0.5`);
+  assert(TUNNEL_SPEED_FACTOR > 0.3 && TUNNEL_SPEED_FACTOR <= 0.45, `TUNNEL_SPEED_FACTOR=${TUNNEL_SPEED_FACTOR}, expected ~0.4 (arcade escape lane)`);
   toPlaying();
   parkAll();
   const b = ghost('blinky');
@@ -253,17 +253,22 @@ check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
     return Math.hypot(b.x - before.x, b.y - before.y);
   };
 
-  // Roaming: chase speed * factor, and the stepping actually honours it.
-  const roam = Math.min(G.GHOST_SPEED_MAX, G.GHOST_SPEED_BASE + level * 3) * T.SPEED_SCALE * TUNNEL_SPEED_FACTOR;
+  // Roaming: a flat 0.40 × reference inside the tunnels (no boosts survive),
+  // and the stepping actually honours it.
+  const roam = GHOST_TUNNEL_SPEED * T.SPEED_SCALE;
   const dChase = stage('chase', 20);
   assertNear(b.speed, roam, 1e-6, 'chase speed in the tunnel');
   assertNear(dChase, roam * 20 * STEP, 0.5, 'chase displacement over 20 frames');
 
-  // Frightened ghosts crawl too (62 * factor).
+  // Frightened ghosts crawl too (0.50 × reference, tunnel-independent).
   snap().ai.frightTimer = 5;
   b.mode = 'chase';
   const dFright = stage('frightened', 20);
-  assertNear(b.speed, 62 * T.SPEED_SCALE * TUNNEL_SPEED_FACTOR, 1e-6, 'frightened speed in the tunnel');
+  assertNear(b.speed, FRIGHT_SPEED * T.SPEED_SCALE, 1e-6, 'frightened speed in the tunnel');
+  assert(
+    Math.abs(FRIGHT_SPEED - SPEED_REFERENCE * 0.5) < 1e-9,
+    `FRIGHT_SPEED=${FRIGHT_SPEED} must sit at 0.50 of the ${SPEED_REFERENCE} reference`,
+  );
 
   // Eaten eyes hurt home at full speed.
   const dEaten = stage('eaten', 20);
@@ -284,6 +289,145 @@ check('tunnel: roaming ghosts crawl, eyes keep full speed', () => {
     'speed just outside the penal zone (mid-row corridor)',
   );
   return `chase ${dChase.toFixed(1)}px vs eyes ${dEaten.toFixed(1)}px per 20 frames (factor ${TUNNEL_SPEED_FACTOR})`;
+});
+
+// ── Arcade fairness calibration (see ../blueberry-pacman-notes/
+// analyze_ai_adequacy.txt): dot-counter house release, anti-stall fallback,
+// post-death respawn caps, and the single-tile hitbox. Fresh Game so the
+// scenario state is nobody else's leftover.
+const game2 = new Game(canvas, audio, { onStateChange() {}, onMuteChange() {} });
+const snap2 = () => game2.debugSnapshot();
+const pac2 = () => snap2().pac;
+const ghost2 = (name) => snap2().ghosts.find((g) => g.name === name);
+const frame2 = (n = 1) => {
+  for (let i = 0; i < n; i++) game2.frame(STEP);
+};
+const toPlaying2 = (limit = 1500) => {
+  game2.startGame();
+  let guard = 0;
+  while (snap2().state !== 'playing' && guard++ < limit) frame2();
+  assert(snap2().state === 'playing', `game2 never reached playing (${snap2().state})`);
+};
+/** Cage everything that must not interfere, keeping the tested ghosts honest. */
+const park2 = (...names) => {
+  for (const name of names) {
+    const g = ghost2(name);
+    g.mode = 'house';
+    g.houseTimer = 1e9;
+  }
+};
+
+check('release: Level 1 cages Inky at 30 and Clyde at 60 berries', () => {
+  toPlaying2();
+  pac2().dir = 'none'; // freeze the stroll: every unscripted berry would skew the counts
+  frame2(1); // the berry under the spawn tile munches itself — get it out of the way
+  park2('blinky', 'pinky'); // pac sits safe; the caged pair is what we watch
+  const s = snap2();
+  assert(ghost2('inky').mode === 'house', 'Inky left the house at level start');
+  assert(ghost2('clyde').mode === 'house', 'Clyde left the house at level start');
+  s.house.dotsThisLevel = 29;
+  frame2();
+  assert(ghost2('inky').mode === 'house', 'Inky released at 29 berries');
+  s.house.dotsThisLevel = 30;
+  frame2();
+  assert(ghost2('inky').mode === 'leaving', `Inky at 30: mode=${ghost2('inky').mode}`);
+  assert(ghost2('clyde').mode === 'house', 'Clyde released at 30 berries');
+  s.house.dotsThisLevel = 60;
+  frame2();
+  assert(ghost2('clyde').mode === 'leaving', `Clyde at 60: mode=${ghost2('clyde').mode}`);
+  return 'inky@30, clyde@60 — to the dot';
+});
+
+check('release: 4s anti-stall frees the next caged ghost without any eat', () => {
+  toPlaying2();
+  park2('blinky', 'pinky');
+  const s = snap2();
+  // Re-cage the pair check1 freed (fresh positions come with 'leaving').
+  for (const name of ['inky', 'clyde']) {
+    const g = ghost2(name);
+    g.mode = 'house';
+    g.houseTimer = 0;
+  }
+  pac2().dir = 'none'; // a strolling Pac-Man would keep re-arming the stall timer
+  frame2(1); // munch the spawn berry first so the stall window eats nothing
+  s.house.dotsThisLevel = 0;
+  s.house.stallTimer = 0;
+  frame2(Math.ceil(HOUSE_STALL_DURATION / STEP) + 2);
+  assert(s.house.stallName === 'inky', `stall released ${s.house.stallName}, expected inky`);
+  assert(ghost2('inky').mode === 'leaving', 'stall-released Inky did not leave');
+  s.house.stallTimer = 0;
+  frame2(Math.ceil(HOUSE_STALL_DURATION / STEP) + 2);
+  assert(s.house.stallName === 'clyde', `second stall released ${s.house.stallName}, expected clyde`);
+  return 'inky then clyde on the berry timer';
+});
+
+check('release: mid-level death re-cages to the 7/17/32 respawn caps', () => {
+  // game2 continues, mid-level with dots eaten → dying routes through the
+  // respawn table. Feed Pac-Man to a roaming ghost to die on purpose.
+  const s = snap2();
+  s.house.dotsThisLevel = 40; // mid-level history → respawn uses the life caps
+  pac2().dir = 'none'; // keep the stroll from eating dots into the asserts
+  frame2(120); // let stall-released ghosts roam again after the reset above
+  const pinky = ghost2('pinky');
+  pinky.mode = 'chase';
+  pinky.houseTimer = 0;
+  pinky.x = pac2().x;
+  pinky.y = pac2().y;
+  frame2(2); // contact registers the kill
+  assert(snap2().state === 'dying' || snap2().state === 'ready' || snap2().state === 'playing', 'death never began');
+  let guard = 0;
+  while (snap2().state !== 'playing' && guard++ < 2000) frame2();
+  assert(snap2().state === 'playing', `no revival after death (${snap2().state})`);
+  park2('blinky');
+  assert(ghost2('pinky').mode === 'house', 'Pinky did not re-cage after respawn');
+  assert(ghost2('inky').mode === 'house', 'Inky released instantly after respawn');
+  snap2().house.dotsThisLife = 6;
+  frame2();
+  assert(ghost2('pinky').mode === 'house', 'Pinky released at 6 since-respawn dots');
+  snap2().house.dotsThisLife = 7;
+  frame2();
+  assert(ghost2('pinky').mode === 'leaving', 'Pinky stuck at 7 since-respawn dots');
+  snap2().house.dotsThisLife = 16;
+  frame2();
+  assert(ghost2('inky').mode === 'house', 'Inky released at 16');
+  snap2().house.dotsThisLife = 17;
+  frame2();
+  assert(ghost2('inky').mode === 'leaving', 'Inky stuck at 17');
+  return 'pinky@7, inky@17 after the life';
+});
+
+check('hitbox: single-tile overlap kills, a fifth of a tile further does not', () => {
+  assertNear(HIT_RADIUS, TILE * 0.6, 1e-9, 'HIT_RADIUS must be 0.60 × TILE');
+  toPlaying2();
+  park2('pinky', 'inky', 'clyde');
+  pac2().dir = 'none';
+  const b = ghost2('blinky');
+  // Just outside the hitbox, moving: one frame of closing must not kill.
+  b.mode = 'chase';
+  b.x = pac2().x - 0.75 * TILE;
+  b.y = pac2().y;
+  b.dir = 'right';
+  frame2(1);
+  assert(snap2().state === 'playing', `killed at 0.75 tile (old 0.72 bug) — state=${snap2().state}`);
+  // Dead centre overlap distance: registered hit.
+  b.x = pac2().x - 0.5 * TILE;
+  b.y = pac2().y;
+  frame2(1);
+  assert(snap2().state === 'dying', `no kill at 0.5 tile — state=${snap2().state}`);
+  return `kill ≤ ${HIT_RADIUS.toFixed(1)}px, safe > ${(0.75 * TILE - 2).toFixed(1)}px`;
+});
+
+check('fright clock: Level 1 runs 6s with the last 2s flashing', () => {
+  const ai = snap2().ai;
+  ai.level = 1;
+  ai.frightTimer = 0;
+  ai.startFrightened();
+  assertNear(ai.frightTimer, 6, 1e-9, 'Level-1 frightened duration');
+  ai.frightTimer = 1.999;
+  assert(ai.frightenedEndingSoon(), 'flashing must cover the final 2s');
+  ai.frightTimer = 2.5;
+  assert(!ai.frightenedEndingSoon(), 'must not flash before the final 2s');
+  return '6s clock, flash window 2s';
 });
 
 // Rung: Cruise Elroy — arcade dot thresholds, pure and table-testable.

@@ -19,7 +19,7 @@ export type GlobalMode = 'scatter' | 'chase';
 /** Classic-style scatter/chase wave durations in seconds. */
 const SCHEDULE: number[] = [7, 20, 7, 20, 5, 20, 5, Infinity];
 
-const SCARED_DURATION = 8;
+const SCARED_DURATION = 6; // arcade Level-1 clock; flashing in the last 2s
 const SCARED_DURATION_LATE = 5; // levels 5+
 
 /** Directions in Pac-Man's tie-break priority order. */
@@ -44,8 +44,9 @@ export function elroy2Dots(level: number): number {
 
 export const ELROY1_SPEED_BONUS = 8;
 export const ELROY2_SPEED_BONUS = 14;
-/** Roaming ghost speed base (px/s at level 1, before +3/level). */
-export const GHOST_SPEED_BASE = 84;
+/** Roaming ghost speed base (px/s; +3/level → 90 at Level 1, the arcade's
+ * 75/80 ratio against Pac-Man's base 96). */
+export const GHOST_SPEED_BASE = 87;
 /** Roaming ghost speed ceiling without Elroy. */
 export const GHOST_SPEED_MAX = 104;
 /** Elroy 2 ceiling — above Pac-Man's max, so the endgame squeeze is real. */

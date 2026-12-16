@@ -53,14 +53,56 @@ const HIGH_SCORE_KEY = 'blueberry-pacman-high-score';
  * split-screen kill screen. The run is endless until THAT happens.
  */
 export const KILL_SCREEN_LEVEL = 2 ** 8;
+/**
+ * The arcade's 100% clock; every speed ratio in this file is a fraction of
+ * it (Pac-Man 0.80 → 96, roaming ghost L1 0.75 → 90, tunnel 0.40, frightened
+ * 0.50 — see ../blueberry-pacman-notes/analyze_ai_adequacy.txt).
+ */
+export const SPEED_REFERENCE = 120;
 /** Ghosts crawl through the tunnel corridors; Pac-Man and returning eyes don't. */
-export const TUNNEL_SPEED_FACTOR = 0.5;
+export const TUNNEL_SPEED_FACTOR = 0.4;
+/** Flat 0.40 × reference inside the warp tunnels — Pac-Man's escape lane. */
+export const GHOST_TUNNEL_SPEED = SPEED_REFERENCE * TUNNEL_SPEED_FACTOR;
 /**
  * Arcade penal zone: the crawl grips only the outer columns of the tunnel
  * row (the wrap-around stretch), NOT the whole horizontal line past the
  * ghost house.
  */
 export const TUNNEL_PENAL_COLS = 6;
+/** Frightened ghosts crawl at 0.50 of the reference clock (arcade). */
+export const FRIGHT_SPEED = SPEED_REFERENCE * 0.5;
+/**
+ * Pac-Man <-> ghost hitbox: centre-to-centre distance for a registered hit.
+ * 0.60 x TILE mirrors the arcade's single-tile overlap — the old 0.72 was an
+ * outer-bounding-circle grab that killed Pac-Man a fifth of a tile early.
+ */
+export const HIT_RADIUS = TILE * 0.6;
+/**
+ * Ghost-house release, dot-counter style (arcade): ghosts wait until N
+ * blueberries have been eaten this level (Level 1 keeps Inky and Clyde caged
+ * the longest). The last entry applies to every level beyond the table.
+ */
+const HOUSE_DOTS_BY_LEVEL: Array<Record<GhostName, number>> = [
+  { blinky: 0, pinky: 0, inky: 30, clyde: 60 }, // level 1
+  { blinky: 0, pinky: 0, inky: 0, clyde: 50 }, // level 2
+  { blinky: 0, pinky: 0, inky: 0, clyde: 0 }, // level 3+
+];
+/** After a mid-level death, ghosts re-cage to these tighter since-respawn caps. */
+const RESPAWN_HOUSE_DOTS: Record<GhostName, number> = {
+  blinky: 0,
+  pinky: 7,
+  inky: 17,
+  clyde: 32,
+};
+/** Anti-stall: with no dot eaten for this long, the next caged ghost goes anyway. */
+export const HOUSE_STALL_DURATION = 4;
+/** Live (writable) view of the ghost-house release bookkeeping. */
+export interface HouseDebugView {
+  dotsThisLevel: number;
+  dotsThisLife: number;
+  stallTimer: number;
+  stallName: GhostName | null;
+}
 
 /* --------------------------------------------------------------------------
  * Intermission cutscenes — the arcade's little cartoons at level starts
@@ -193,13 +235,6 @@ const LEVEL_COMPLETE_DURATION = 2.2;
 const SIREN_BASE_INTENSITY = 0.25;
 const SIREN_MAX_DIST = Math.hypot(COLS * TILE, ROWS * TILE); // radar range = board diagonal
 
-const HOUSE_RELEASE: Record<GhostName, number> = {
-  blinky: 0,
-  pinky: 1,
-  inky: 4,
-  clyde: 7,
-};
-
 export interface GameUiCallbacks {
   onStateChange: (state: GameState) => void;
   onMuteChange: (muted: boolean) => void;
@@ -230,6 +265,50 @@ export class Game {
    * static dot layer (destination-out holes) by render() each frame.
    */
   private pelletEats: { col: number; row: number }[] = [];
+  /** Berries eaten since level start — drives the caged-ghost dot release. */
+  private dotsThisLevel = 0;
+  /** Berries eaten since the last respawn — the post-death release counter. */
+  private dotsThisLife = 0;
+  /** Seconds without an eat; at HOUSE_STALL_DURATION the next caged ghost goes. */
+  private houseStallTimer = 0;
+  private stallReleaseName: GhostName | null = null;
+  private houseLimits: Record<GhostName, number> = HOUSE_DOTS_BY_LEVEL[0];
+  /** True after a mid-level death: houseLimits are compared to dotsThisLife. */
+  private houseLimitsUseLife = false;
+  /**
+   * Live view of the house-release bookkeeping through debugSnapshot:
+   * headless gates stage dot counters and the stall timer directly, which
+   * copied snapshot numbers could never express.
+   */
+  private readonly houseDebug: HouseDebugView = (() => {
+    const self = this;
+    return {
+      get dotsThisLevel(): number {
+        return self.dotsThisLevel;
+      },
+      set dotsThisLevel(v: number) {
+        self.dotsThisLevel = v;
+      },
+      get dotsThisLife(): number {
+        return self.dotsThisLife;
+      },
+      set dotsThisLife(v: number) {
+        self.dotsThisLife = v;
+      },
+      get stallTimer(): number {
+        return self.houseStallTimer;
+      },
+      set stallTimer(v: number) {
+        self.houseStallTimer = v;
+      },
+      get stallName(): GhostName | null {
+        return self.stallReleaseName;
+      },
+      set stallName(v: GhostName | null) {
+        self.stallReleaseName = v;
+      },
+    };
+  })();
   /**
    * A live collectible at BONUS_TILE (classic spawns twice per level at
    * 29%/70% of the dots). Null = nothing on the board.
@@ -418,6 +497,7 @@ export class Game {
     this.popups = [];
     this.maze.reset();
     this.totalPellets = this.maze.remaining;
+    this.dotsThisLevel = 0;
     this.resetPositions();
   }
 
@@ -476,11 +556,19 @@ export class Game {
   private resetPositions(): void {
     this.ai.reset(this.level);
     this.pac = createPacman(this.level);
-    this.ghosts = (['blinky', 'pinky', 'inky', 'clyde'] as const).map((name) => {
-      const g = createGhost(name, name === 'blinky' ? this.ai.globalMode : 'house');
-      g.houseTimer = Math.max(0, HOUSE_RELEASE[name] - (this.level - 1) * 0.6);
-      return g;
-    });
+    // Dot-counter house release: a fresh level uses the per-level table
+    // (Level 1 cages Inky until 30 berries, Clyde until 60); a mid-level
+    // respawn switches to the tighter since-respawn caps.
+    this.houseLimitsUseLife = this.dotsThisLevel > 0;
+    this.houseLimits = this.houseLimitsUseLife
+      ? RESPAWN_HOUSE_DOTS
+      : HOUSE_DOTS_BY_LEVEL[Math.min(this.level - 1, HOUSE_DOTS_BY_LEVEL.length - 1)];
+    this.dotsThisLife = 0;
+    this.houseStallTimer = 0;
+    this.stallReleaseName = null;
+    this.ghosts = (['blinky', 'pinky', 'inky', 'clyde'] as const).map((name) =>
+      createGhost(name, name === 'blinky' ? this.ai.globalMode : 'house'),
+    );
     this.ghostCombo = 0;
     this.freezeTimer = 0;
     this.frozenGhost = null;
@@ -679,6 +767,7 @@ export class Game {
             this.maze.reset();
             this.totalPellets = this.maze.remaining;
             this.dotsEaten = 0;
+            this.dotsThisLevel = 0;
             this.bonusSpawns = 0;
             this.resetPositions();
           }
@@ -746,6 +835,17 @@ export class Game {
     // despawn countdown freezes for free during hitstop and PAUSED.
     this.updateBonus(dt);
 
+    // Anti-stall fallback: a player who never eats still gets the next
+    // caged ghost after the classic berry-timer window expires.
+    this.houseStallTimer += dt;
+    if (this.houseStallTimer >= HOUSE_STALL_DURATION) {
+      const waiting = this.ghosts.find(
+        (g) => g.mode === 'house' && !this.houseReleased(g),
+      );
+      if (waiting) this.stallReleaseName = waiting.name;
+      this.houseStallTimer = 0;
+    }
+
     const blinky = this.ghosts[0];
     for (const g of this.ghosts) {
       this.updateGhost(g, dt, blinky);
@@ -788,6 +888,11 @@ export class Game {
     }
     this.bumpHighScore();
     this.dotsEaten++;
+    // House-release bookkeeping: every berry counts on both level and
+    // since-respawn counters and re-arms the anti-stall fallback.
+    this.dotsThisLevel++;
+    this.dotsThisLife++;
+    this.houseStallTimer = 0;
     this.maybeSpawnBonus();
 
     if (this.maze.remaining <= 0) {
@@ -798,14 +903,24 @@ export class Game {
     }
   }
 
+  /** Has the dot counter (or the anti-stall fallback) freed this caged ghost? */
+  private houseReleased(g: Ghost): boolean {
+    const dots = this.houseLimitsUseLife ? this.dotsThisLife : this.dotsThisLevel;
+    return dots >= this.houseLimits[g.name] || this.stallReleaseName === g.name;
+  }
+
   private updateGhost(g: Ghost, dt: number, blinky: Ghost): void {
     if (g.mode === 'house') {
-      g.houseTimer -= dt;
       const baseY = GHOST_HOUSE.insideRow * TILE + TILE / 2;
       g.y = baseY + Math.sin(this.time * 3.2 + g.wigglePhase) * 3.2;
       g.wigglePhase += dt * 2 * SPEED_SCALE;
-      if (g.houseTimer <= 0) {
-        g.mode = 'leaving';
+      // Dot-counter / anti-stall release; houseTimer then still holds the
+      // ghost at the door (headless gates park them with a huge value).
+      if (this.houseReleased(g)) {
+        g.houseTimer -= dt;
+        if (g.houseTimer <= 0) {
+          g.mode = 'leaving';
+        }
       }
       return;
     }
@@ -853,12 +968,16 @@ export class Game {
             GHOST_SPEED_BASE + this.level * 3 + elroySpeedBonus(this.level, this.maze.remaining),
           )
         : Math.min(GHOST_SPEED_MAX, GHOST_SPEED_BASE + this.level * 3);
+    // Speed model on the reference clock: eaten eyes sprint, frightened
+    // crawl at 0.50, and roaming ghosts inside the warp tunnels drop to a
+    // flat 0.40 (Elroy included — the tunnel is the escape lane the arcade
+    // guarantees Pac-Man, so no ghost keeps its boost there).
     g.speed =
       SPEED_SCALE *
       (g.mode === 'eaten' ? 240 :
-      g.mode === 'frightened' ? 62 :
-      roam) *
-      (inTunnel ? TUNNEL_SPEED_FACTOR : 1);
+      g.mode === 'frightened' ? FRIGHT_SPEED :
+      inTunnel ? GHOST_TUNNEL_SPEED :
+      roam);
 
     // Eaten eyes already home -> revive. Checked BEFORE stepping as well as
     // after: a low-framerate frame can carry eyes at 240 px/s clean across
@@ -889,7 +1008,7 @@ export class Game {
   private handleCollisions(): void {
     for (const g of this.ghosts) {
       if (g.mode === 'eaten' || g.mode === 'house' || g.mode === 'leaving') continue;
-      if (!entitiesCollide(this.pac, g, TILE * 0.72)) continue;
+      if (!entitiesCollide(this.pac, g, HIT_RADIUS)) continue;
 
       if (g.mode === 'frightened') {
         const value = 200 * Math.pow(2, this.ghostCombo);
@@ -1018,6 +1137,7 @@ export class Game {
     ai: GhostAI;
     bonus: ActiveBonus | null;
     dotsEaten: number;
+    house: HouseDebugView;
     cutscene: { name: CutsceneName; t: number } | null;
   } {
     return {
@@ -1038,6 +1158,7 @@ export class Game {
       ai: this.ai,
       bonus: this.bonus,
       dotsEaten: this.dotsEaten,
+      house: this.houseDebug,
       cutscene:
         this.state === 'cutscene' && this.cutsceneName
           ? { name: this.cutsceneName, t: this.cutsceneTimer }

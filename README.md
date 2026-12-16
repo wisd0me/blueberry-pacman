@@ -34,10 +34,15 @@ with a new bonus treat waiting.
   direct chase, four-tiles-ahead ambush, Blinky-reflected flank, and the
   retreat-when-close scatterer.
 - Scheduled scatter/chase waves with forced direction reversals on mode switches.
+- Arcade Level-1 pacing on a shared reference clock: Pac-Man 0.80, roaming ghosts
+  0.75, warp-tunnel ghosts a flat 0.40 (the escape lane), frightened 0.50.
+- Dot-counter ghost-house release (Level 1: Pinky immediately, Inky at 30
+  berries, Clyde at 60), a 4 s anti-stall fallback for players who never eat,
+  and tighter since-respawn caps after a lost life.
 - **Cruise Elroy:** Blinky accelerates as the board empties (arcade dot thresholds)
   and ignores scheduled reversals while enraged.
-- Frightened mode with pseudo-random turns, a countdown (8 s, shortened to 5 s from
-  level 5), and flashing warning near the end.
+- Frightened mode with pseudo-random turns, a countdown (6 s, shortened to 5 s from
+  level 5), and flashing warning over the final 2 s.
 - Eaten ghosts become eyes-only racing back to the ghost house; combo scores of
   200 / 400 / 800 / 1600 for consecutive ghosts on one power pellet, served with a
   1.2 s hitstop freeze-frame and floating score popup.
