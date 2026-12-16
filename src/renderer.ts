@@ -1084,7 +1084,7 @@ function drawGlitchLayer(ctx: CanvasRenderingContext2D): void {
     g.scale(scale, scale);
     g.fillStyle = '#000';
     g.fillRect(0, 0, halfW, halfH);
-    g.font = `bold 11px ${UI_FONT}`;
+    g.font = `bold 10px ${UI_FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     for (let r = 0; r < ROWS; r++) {
@@ -1137,7 +1137,7 @@ function drawPopups(ctx: CanvasRenderingContext2D, popups: ScorePopup[]): void {
 
 function drawHud(ctx: CanvasRenderingContext2D, hud: HudData): void {
   ctx.save();
-  ctx.font = `bold 13px ${UI_FONT}`;
+  ctx.font = `bold 12px ${UI_FONT}`;
   ctx.textBaseline = 'middle';
   // Two-column header: HIGH SCORE leads (topmost), the live score sits
   // label-less beneath it. The value column is placed from the measured width
@@ -1194,7 +1194,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, state: GameState, startHint:
   ctx.fillText(text, W / 2, cy);
   if (sub) {
     ctx.shadowBlur = 0;
-    ctx.font = `13px ${UI_FONT}`;
+    ctx.font = `12px ${UI_FONT}`;
     ctx.fillStyle = '#a79ee0';
     ctx.fillText(sub, W / 2, cy + 30);
   }

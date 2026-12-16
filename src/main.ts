@@ -25,9 +25,9 @@ function main(): void {
   // strings list the sans-mono stack behind it.
   void registerUiFont().then(() =>
     Promise.allSettled([
-      document.fonts.load('bold 11px BlueberryUI'),
-      document.fonts.load('bold 13px BlueberryUI'),
-      document.fonts.load('13px BlueberryUI'),
+      document.fonts.load('bold 10px BlueberryUI'),
+      document.fonts.load('bold 12px BlueberryUI'),
+      document.fonts.load('12px BlueberryUI'),
       document.fonts.load('bold 34px BlueberryUI'),
     ]),
   );
